@@ -130,7 +130,11 @@ class CornerBridge:
                 self._dispatch(event, epoch)
         finally:
             if self._running and epoch == self._epoch:
-                self._schedule()
+                try:
+                    self._schedule()
+                except Exception:
+                    log.exception("Corner drain scheduling failed; stopping reader")
+                    self.stop()
 
     def stop(self, timeout=2.0):
         self._assert_owner()

@@ -111,3 +111,40 @@ def test_owner_only():
     th.join()
     assert errors == [True]
     assert not root.jobs
+
+@pytest.mark.parametrize("stop_ok", [True, False])
+def test_reschedule_failure_stops_reader(stop_ok):
+    class FailingRoot(Root):
+        def after(self, delay, fn):
+            if self.seq:
+                raise RuntimeError("synthetic after failure")
+            return super().after(delay, fn)
+
+    class CountingMonitor(Monitor):
+        def __init__(self):
+            super().__init__()
+            self.stops = 0
+            self.stop_ok = stop_ok
+
+        def stop(self, timeout=2):
+            self.stops += 1
+            return super().stop(timeout)
+
+    root, monitor = FailingRoot(), CountingMonitor()
+    bridge = CornerBridge(root, monitor)
+    seen = []
+    assert bridge.start()
+    bridge.register("old", lambda event: seen.append(event))
+    stale = next(iter(root.jobs.values()))
+    root.tick()
+    assert monitor.stops == 1
+    assert not bridge._running
+    assert bridge._job is None and not root.jobs
+    assert not bridge._subscriptions
+    monitor.emit("main_enter")
+    stale()
+    assert not seen
+    assert monitor.stops == 1
+    if not stop_ok:
+        assert not bridge.start()
+        assert monitor.starts == 1
