@@ -550,7 +550,11 @@ class ScreenshotApp:
         )
 
     def _radial_action_memory_cleanup(self, _ctx: dict, spec: RadialPluginSpec) -> RadialPluginResult:
-        stats = self.memory_guard.enforce_window_cap(FLOAT_WINDOW_LIST)
+        stats = self._run_on_ui_thread(
+            lambda: self.memory_guard.enforce_window_cap(FLOAT_WINDOW_LIST)
+        )
+        if stats is False:
+            raise RuntimeError("Memory cleanup UI dispatch rejected or cancelled")
         pruned_files = self.memory_guard.prune_screenshots_dir(self.screenshots_dir)
         md = (
             "### ⚡ Runtime Memory & Cache Optimized\n\n"
@@ -1325,6 +1329,13 @@ class ScreenshotApp:
     def set_prompt_type(
         self, prompt_key, new_icon, icon=None, item=None, fix_prompt_key=0
     ):
+        if fix_prompt_key == 1 and threading.current_thread() is not threading.main_thread():
+            result = self._run_on_ui_thread(
+                lambda: self.set_prompt_type(prompt_key, new_icon, icon, item, fix_prompt_key)
+            )
+            if result is False:
+                raise RuntimeError("Fix Prompt UI dispatch rejected or cancelled")
+            return result
         if fix_prompt_key == 1:
             try:
                 prompt_text_to_edit = self.model_client.get_prompt(prompt_key, fallback_key=None)
@@ -1776,26 +1787,45 @@ class ScreenshotApp:
             return False
 
         done = threading.Event()
+        lock = threading.Lock()
+        state = "pending"
         result = {"value": False, "error": None}
 
         def wrapped():
+            nonlocal state
+            with lock:
+                if state != "pending":
+                    return
+                state = "running"
             try:
                 result["value"] = callback()
             except Exception as exc:
                 result["error"] = exc
             finally:
-                done.set()
+                with lock:
+                    state = "done"
+                    done.set()
 
         try:
             self.root.after(0, wrapped)
         except Exception:
-            return False
+            with lock:
+                if state == "pending":
+                    state = "cancelled"
+                    return False
+                if state == "running":
+                    raise TimeoutError("UI dispatch failed after callback started; action in flight")
 
-        if not done.wait(timeout=UI_DISPATCH_TIMEOUT_SECONDS):
-            return False
-        if result["error"] is not None:
-            raise result["error"]
-        return result["value"]
+        done.wait(timeout=UI_DISPATCH_TIMEOUT_SECONDS)
+        with lock:
+            if state == "pending":
+                state = "cancelled"
+                return False
+            if state == "running":
+                raise TimeoutError("UI dispatch timed out after callback started; action in flight")
+            if result["error"] is not None:
+                raise result["error"]
+            return result["value"]
 
     def _get_latest_live_float_window(self):
         for floating_window in reversed(list(FLOAT_WINDOW_LIST)):
