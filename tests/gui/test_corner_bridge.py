@@ -28,6 +28,8 @@ class Monitor:
         self.stop_ok = True
     def cursor(self):
         return self.g, self.seq, self.valid
+    def snapshot(self):
+        return (*self.cursor(), None)
     def start(self):
         self.starts += 1
         return True

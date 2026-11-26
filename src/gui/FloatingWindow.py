@@ -8,6 +8,7 @@ from collections import deque
 import sys
 
 from src.utils.DataPacket import DataPacket
+from src.platform.corner_placement import clamp_native_window
 from src.plugins.snap_history import SnapHistoryManager
 from src.utils.prompt_store import save_prompt_to_toml
 
@@ -1663,13 +1664,22 @@ class FloatingWindow:
             if not getattr(self, "_corner_destroy_bound", False):
                 self.win.bind("<Destroy>", self._on_corner_destroy, add="+")
                 self._corner_destroy_bound = True
+            self._corner_bridge = bridge
             try:
                 bridge.register(self, lambda event: self.toggle_visibility(),
-                                alive=self.win.winfo_exists)
+                                alive=self.win.winfo_exists,
+                                topology=self._clamp_corner_topology)
             except Exception:
-                bridge.unregister(self)
+                self._unsubscribe_corner()
                 raise
-            self._corner_bridge = bridge
+
+    def _clamp_corner_topology(self, event):
+        bridge = self._corner_bridge
+        def current():
+            return (self._corner_bridge is bridge and self.win.winfo_exists()
+                    and bridge._current(event, bridge._epoch))
+        if current():
+            clamp_native_window(self.win, event.topology, current)
 
     def _on_corner_destroy(self, event):
         if event.widget is self.win:
