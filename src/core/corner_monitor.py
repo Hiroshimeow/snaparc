@@ -240,6 +240,12 @@ class CornerMonitor:
         with self._lock:
             return self._generation,self._sequence,self._valid
 
+    def snapshot(self):
+        """Atomically capture the current watermark and immutable valid topology."""
+        with self._lock:
+            return (self._generation, self._sequence, self._valid,
+                    self._topology if self._valid else None)
+
     def drain(self):
         with self._lock:
             events = tuple(e for e in self._events if e.generation == self._generation)

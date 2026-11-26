@@ -18,6 +18,7 @@ class Subscription:
     alive: Callable[[], bool]
     kind: str
     topology: Callable[[Transition], None] | None
+    topology_generation: int | None = None
 
 
 class CornerBridge:
@@ -64,8 +65,18 @@ class CornerBridge:
     def register(self, key, callback, *, alive=lambda: True,
                  kind="main_enter", topology=None):
         self._assert_owner()
-        _, sequence, _ = self.monitor.cursor()
-        self._subscriptions[key] = Subscription(sequence, callback, alive, kind, topology)
+        if topology is None:
+            _, sequence, _ = self.monitor.cursor()
+            snapshot = None
+        else:
+            generation, sequence, valid, snapshot = self.monitor.snapshot()
+            if not valid:
+                snapshot = None
+        sub = Subscription(sequence, callback, alive, kind, topology)
+        self._subscriptions[key] = sub
+        if snapshot is not None:
+            event = Transition(generation, "topology", sequence, 0., snapshot)
+            self._deliver_topology(key, sub, event, self._epoch)
 
     def unregister(self, key):
         self._assert_owner()
@@ -86,6 +97,27 @@ class CornerBridge:
             callback(event)
         except Exception:
             log.exception("Corner bridge callback failed")
+
+    def _deliver_topology(self, key, sub, event, epoch):
+        if (sub.topology is None or sub.topology_generation == event.generation
+                or self._subscriptions.get(key) is not sub
+                or not self._current(event, epoch)):
+            return
+        try:
+            alive = sub.alive()
+        except Exception:
+            log.exception("Corner subscriber liveness check failed")
+            return
+        if self._subscriptions.get(key) is not sub:
+            return
+        if not alive:
+            self._subscriptions.pop(key, None)
+            return
+        if not self._current(event, epoch):
+            return
+        # Mark before callback: reentrant drains cannot replay this generation.
+        sub.topology_generation = event.generation
+        self._invoke(sub.topology, event)
 
     def _dispatch(self, event, epoch):
         control = event.kind in ("topology", "resync")
@@ -116,7 +148,7 @@ class CornerBridge:
             if self._subscriptions.get(key) is not sub or not self._current(event, epoch):
                 continue
             if control and event.topology is not None and sub.topology is not None:
-                self._invoke(sub.topology, event)
+                self._deliver_topology(key, sub, event, epoch)
             elif event.kind == sub.kind and event.sequence > sub.watermark:
                 self._invoke(sub.callback, event)
 

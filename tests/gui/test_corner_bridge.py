@@ -254,3 +254,45 @@ def test_retained_rollback_has_subscription(real_corner_window, monkeypatch):
     monkeypatch.setattr(window.win, "destroy", destroy)
     destroy()
     assert window not in bridge._subscriptions
+
+def test_latest_topology_replay():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    root = Root()
+    bridge = CornerBridge(root, monitor)
+    bridge._running = True
+    topology = build_topology([Display((0,0,800,600),(0,0,800,560))])
+    published = monitor._reset(topology, "topology")
+    monitor.drain()
+    seen = []
+    bridge.register("late", lambda e: pytest.fail("synthetic entry"),
+                    topology=lambda e: seen.append(e.topology))
+    assert seen == [published]
+    g, seq, valid, snapshot = monitor.snapshot()
+    assert valid and snapshot is published and snapshot.generation == g
+    bridge._dispatch(Transition(g, "topology", seq, 0, snapshot), bridge._epoch)
+    assert seen == [published]
+    invalid = monitor._reset(None, "error")
+    assert invalid is None and monitor.snapshot()[2:] == (False, None)
+    bridge.register("invalid", lambda e: pytest.fail("synthetic entry"),
+                    topology=lambda e: seen.append(e.topology))
+    assert seen == [published]
+    next_topology = monitor._reset(topology, "topology")
+    for event in monitor.drain():
+        bridge._dispatch(event, bridge._epoch)
+    assert seen == [published, next_topology, next_topology]
+
+
+def test_topology_replay_reentrant_stop():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    root, monitor = Root(), CornerMonitor()
+    bridge = CornerBridge(root, monitor)
+    bridge._running = True
+    monitor._reset(build_topology([Display((0,0,800,600),(0,0,800,560))]), "topology")
+    seen = []
+    def replay(event):
+        seen.append(event.generation)
+        bridge.unregister("outer")
+        bridge.stop()
+    bridge.register("outer", lambda e: None, topology=replay)
+    assert len(seen) == 1 and not bridge._subscriptions and not bridge._running
