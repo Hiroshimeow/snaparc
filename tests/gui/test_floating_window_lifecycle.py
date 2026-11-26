@@ -132,3 +132,51 @@ def test_guard_counts_destroyed_even_when_close_raises(registry):
     registry.extend(FakeWindow(i, fail="after" if i == 0 else None) for i in range(7))
     assert MemoryGuard().enforce_window_cap(registry) == {"active_windows": 6, "closed_windows": 1}
     assert [w.idx for w in registry] == list(range(1, 7))
+
+def test_failed_outer_drain_processes_nested_once(monkeypatch, capsys):
+    class StubRoot:
+        def winfo_exists(self):
+            return True
+
+    root = StubRoot()
+    seen = []
+    def one(root, packet):
+        seen.append(packet.ans)
+        if packet.ans == "outer":
+            fw.show_floating_window(root, DataPacket(ans="nested", create_new=True))
+            raise RuntimeError("synthetic outer failure")
+
+    monkeypatch.setattr(fw.tk, "Tk", StubRoot)
+    monkeypatch.setattr(fw, "_show_one_window", one)
+    monkeypatch.setattr(fw, "_pending_window_requests", __import__("collections").deque())
+    monkeypatch.setattr(fw, "_window_request_active", False)
+    with pytest.raises(RuntimeError, match="synthetic outer failure"):
+        fw.show_floating_window(root, DataPacket(ans="outer", create_new=True))
+    assert seen == ["outer", "nested"]
+    assert not fw._pending_window_requests
+    assert not fw._window_request_active
+    assert "synthetic outer failure" in capsys.readouterr().out
+    fw.show_floating_window(root, DataPacket(ans="unrelated", create_new=True))
+    assert seen == ["outer", "nested", "unrelated"]
+
+
+def test_destroyed_real_root_rejected_without_replay(monkeypatch):
+    dead = fw.tk.Tk()
+    dead.withdraw()
+    dead.destroy()
+    seen = []
+    monkeypatch.setattr(fw, "_show_one_window", lambda root, packet: seen.append(packet.ans))
+    monkeypatch.setattr(fw, "_pending_window_requests", __import__("collections").deque())
+    monkeypatch.setattr(fw, "_window_request_active", False)
+    with pytest.raises(RuntimeError, match="root is no longer live"):
+        fw.show_floating_window(dead, DataPacket(ans="dead", create_new=True))
+    assert not seen
+    assert not fw._pending_window_requests
+    assert not fw._window_request_active
+    live = fw.tk.Tk()
+    live.withdraw()
+    try:
+        fw.show_floating_window(live, DataPacket(ans="live", create_new=True))
+        assert seen == ["live"]
+    finally:
+        live.destroy()

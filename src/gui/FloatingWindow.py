@@ -2099,12 +2099,29 @@ def show_floating_window(master_root, packet: DataPacket):
     if _window_request_active:
         return
     _window_request_active = True
+    first_error = None
     try:
         while _pending_window_requests:
             root, queued_packet = _pending_window_requests.popleft()
-            _show_one_window(root, queued_packet)
+            try:
+                # Real Tk roots expose winfo_exists; synthetic test roots may not.
+                exists = getattr(root, "winfo_exists", None)
+                if exists is not None:
+                    try:
+                        alive = exists()
+                    except tk.TclError as exc:
+                        raise RuntimeError("Floating window root is no longer live") from exc
+                    if not alive:
+                        raise RuntimeError("Floating window root is no longer live")
+                _show_one_window(root, queued_packet)
+            except Exception as exc:
+                print(f"Error processing floating window request: {exc}")
+                if first_error is None:
+                    first_error = exc
     finally:
         _window_request_active = False
+    if first_error is not None:
+        raise first_error
 
 
 def _show_one_window(master_root, packet):
