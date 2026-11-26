@@ -43,29 +43,35 @@ class MemoryGuard:
 
     def enforce_floating_window_cap(self, window_list: list[Any], max_windows: int | None = None) -> int:
         limit = max(1, int(max_windows or self.max_float_windows))
-        closed_count = 0
-        alive = []
-        for fw in list(window_list):
-            try:
-                if fw is not None and hasattr(fw, "win") and fw.win.winfo_exists():
-                    alive.append(fw)
-                else:
-                    window_list.remove(fw)
-            except Exception:
-                try:
-                    window_list.remove(fw)
-                except ValueError:
-                    pass
-
-        while len(alive) > limit:
-            oldest = alive.pop(0)
-            try:
-                if oldest in window_list:
-                    window_list.remove(oldest)
-                oldest.close()
+        # The main registry shares the UI-owned lifecycle.
+        from src.gui import FloatingWindow as floating
+        if window_list is floating.FLOAT_WINDOW_LIST:
+            if threading.current_thread() is not threading.main_thread():
+                raise RuntimeError("Floating window lifecycle requires the UI thread")
+            closed_count = 0
+            while True:
+                alive = floating.snapshot_live_windows()
+                if len(alive) <= limit:
+                    return closed_count
+                if not floating.close_registered_window(alive[0]):
+                    return closed_count
                 closed_count += 1
+
+        closed_count = 0
+        for window in list(window_list):
+            if not floating._window_may_be_alive(window):
+                window_list.remove(window)
+        while len(window_list) > limit:
+            oldest = window_list[0]
+            try:
+                oldest.close()
             except Exception:
                 pass
+            if floating._window_may_be_alive(oldest):
+                break
+            if oldest in window_list:
+                window_list.remove(oldest)
+            closed_count += 1
         return closed_count
 
     def enforce_window_cap(self, window_list: list[Any], max_windows: int | None = None) -> dict[str, int]:

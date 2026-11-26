@@ -75,6 +75,7 @@ class MemoryGuardPerfTests(unittest.TestCase):
 
             def close(self):
                 closed.append(self.idx)
+                self.win.winfo_exists.return_value = False
 
         windows = [FakeWin(i) for i in range(6)]
         stats = guard.enforce_window_cap(windows)

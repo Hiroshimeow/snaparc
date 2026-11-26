@@ -106,3 +106,29 @@ def test_dead_entry_pruned(registry):
     registry[0].win.alive = False
     fw.show_floating_window(Root(), DataPacket(ans=1))
     assert [w.idx for w in registry] == [1]
+
+
+def test_reentrant_creation_serialized(registry, monkeypatch):
+    registry.extend(FakeWindow(i) for i in range(5))
+    def create(root, packet):
+        if packet.ans == "outer":
+            fw.show_floating_window(root, DataPacket(ans="nested", create_new=True))
+        registry.append(FakeWindow(packet.ans))
+    monkeypatch.setattr(fw, "FloatingWindow", create)
+    fw.show_floating_window(Root(), DataPacket(ans="outer", create_new=True))
+    assert [w.idx for w in registry] == [1, 2, 3, 4, "outer", "nested"]
+
+
+def test_guard_retains_failed_live_victim(registry):
+    from src.core.memory_guard import MemoryGuard
+    registry.extend(FakeWindow(i, fail="before" if i == 0 else None) for i in range(7))
+    stats = MemoryGuard().enforce_window_cap(registry)
+    assert registry[0].idx == 0
+    assert stats == {"active_windows": 7, "closed_windows": 0}
+
+
+def test_guard_counts_destroyed_even_when_close_raises(registry):
+    from src.core.memory_guard import MemoryGuard
+    registry.extend(FakeWindow(i, fail="after" if i == 0 else None) for i in range(7))
+    assert MemoryGuard().enforce_window_cap(registry) == {"active_windows": 6, "closed_windows": 1}
+    assert [w.idx for w in registry] == list(range(1, 7))

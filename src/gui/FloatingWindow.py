@@ -6,6 +6,7 @@ import ctypes
 import os
 import time
 import threading
+from collections import deque
 import sys
 
 from src.utils.DataPacket import DataPacket
@@ -28,6 +29,8 @@ except ImportError:
 CONFIG_FILE = "data/float_config.xml"
 FLOAT_WINDOW_LIST = []  # Global list to manage active windows
 FLOAT_WINDOW_LIST_LOCK = threading.Lock()
+_pending_window_requests = deque()
+_window_request_active = False
 MAIN_CONFIG_FILE = "config.yaml"  # Define path to the main config file
 
 FLOAT_UI_THEMES = {
@@ -160,7 +163,37 @@ def fix_prompt_change(
 
 class FloatingWindow:
     # --- HÀM ĐÃ THAY ĐỔI (SỬA LỖI THỨ TỰ KHỞI TẠO) ---
-    def __init__(
+    def __init__(self, master, packet: DataPacket, model_name=None, prompt_name=None):
+        try:
+            self._initialize(master, packet, model_name, prompt_name)
+        except Exception:
+            self._rollback_initialization()
+            raise
+
+    def _rollback_initialization(self):
+        self._cancel_timer_loop()
+        win = getattr(self, "win", None)
+        textbox = getattr(self, "textbox", None)
+        for owner, job in ((getattr(self, "master", None), getattr(self, "_check_mouse_job", None)),
+                           (win, getattr(textbox, "_md_timer", None))):
+            if owner is not None and job:
+                try:
+                    owner.after_cancel(job)
+                except Exception:
+                    pass
+        if win is not None:
+            try:
+                win.destroy()
+            except Exception as exc:
+                print(f"Error rolling back floating window: {exc}")
+        alive = _window_may_be_alive(self)
+        with FLOAT_WINDOW_LIST_LOCK:
+            if not alive and self in FLOAT_WINDOW_LIST:
+                FLOAT_WINDOW_LIST.remove(self)
+            elif alive and self not in FLOAT_WINDOW_LIST:
+                FLOAT_WINDOW_LIST.append(self)
+
+    def _initialize(
         self, master, packet: DataPacket, model_name=None, prompt_name=None
     ):
         # print("FloatingWindow init called from:")
@@ -2061,6 +2094,20 @@ def show_floating_window(master_root, packet: DataPacket):
         return
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError("Floating window lifecycle requires the UI thread")
+    global _window_request_active
+    _pending_window_requests.append((master_root, packet))
+    if _window_request_active:
+        return
+    _window_request_active = True
+    try:
+        while _pending_window_requests:
+            root, queued_packet = _pending_window_requests.popleft()
+            _show_one_window(root, queued_packet)
+    finally:
+        _window_request_active = False
+
+
+def _show_one_window(master_root, packet):
     windows = snapshot_live_windows()
     if windows and not packet.create_new:
         try:
