@@ -2012,65 +2012,64 @@ class FloatingWindow:
         return "break"
 
 
+def _window_may_be_alive(window):
+    if window is None or not hasattr(window, "win"):
+        return False
+    try:
+        return bool(window.win.winfo_exists())
+    except Exception:
+        return True
+
+
+def snapshot_live_windows():
+    """UI-thread only; never query Tk while holding the registry lock."""
+    with FLOAT_WINDOW_LIST_LOCK:
+        windows = list(FLOAT_WINDOW_LIST)
+    dead = [window for window in windows if not _window_may_be_alive(window)]
+    with FLOAT_WINDOW_LIST_LOCK:
+        FLOAT_WINDOW_LIST[:] = [w for w in FLOAT_WINDOW_LIST if w not in dead]
+        return list(FLOAT_WINDOW_LIST)
+
+
+def close_registered_window(window):
+    """Keep failed live victims registered; close outside the lock."""
+    try:
+        window.close()
+    except Exception as exc:
+        print(f"Error closing floating window: {exc}")
+    if _window_may_be_alive(window):
+        return False
+    with FLOAT_WINDOW_LIST_LOCK:
+        if window in FLOAT_WINDOW_LIST:
+            FLOAT_WINDOW_LIST.remove(window)
+    return True
+
+
+def reserve_capacity(limit=MAX_OPEN_FLOAT_WINDOWS):
+    while True:
+        windows = snapshot_live_windows()
+        if len(windows) < limit:
+            return True
+        if not close_registered_window(windows[0]):
+            print("Floating window cap reached; oldest window could not be closed.")
+            return False
+
+
 def show_floating_window(master_root, packet: DataPacket):
     if not isinstance(master_root, tk.Tk) and not isinstance(master_root, tk.Toplevel):
-        print(
-            "CRITICAL ERROR: master_root is not a valid Tk instance in show_floating_window."
-        )
+        print("CRITICAL ERROR: master_root is not a valid Tk instance in show_floating_window.")
         return
-
-    # Lấy cờ create_new từ thuộc tính của packet
-    create_new = packet.create_new
-
-    with FLOAT_WINDOW_LIST_LOCK:
-        has_windows = len(FLOAT_WINDOW_LIST) > 0
-        primary_window = FLOAT_WINDOW_LIST[-1] if has_windows else None
-
-    if has_windows and not create_new and primary_window:
+    if threading.current_thread() is not threading.main_thread():
+        raise RuntimeError("Floating window lifecycle requires the UI thread")
+    windows = snapshot_live_windows()
+    if windows and not packet.create_new:
         try:
-            if primary_window.win.winfo_exists():
-                primary_window.update_ans(packet)  # Truyền cả packet
-            else:
-                print("Primary window was closed. Creating new.")
-                with FLOAT_WINDOW_LIST_LOCK:
-                    if primary_window in FLOAT_WINDOW_LIST:
-                        FLOAT_WINDOW_LIST.remove(primary_window)
-                FloatingWindow(master_root, packet)  # Truyền cả packet
-        except Exception as e:
-            print(f"Error updating primary window: {e}. Attempting to create new.")
-            with FLOAT_WINDOW_LIST_LOCK:
-                try:
-                    if primary_window in FLOAT_WINDOW_LIST:
-                        FLOAT_WINDOW_LIST.remove(primary_window)
-                except ValueError:
-                    pass
-            try:
-                # <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-                # SỬA LỖI Ở ĐÂY: Thay thế lệnh gọi cũ bằng lệnh gọi đúng sử dụng packet
-                FloatingWindow(master_root, packet)
-                # <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-            except Exception as e_create:
-                print(f"Error creating fallback window: {e_create}")
-
-    else:
-        with FLOAT_WINDOW_LIST_LOCK:
-            count = len(FLOAT_WINDOW_LIST)
-        action = (
-            "Forcing new"
-            if create_new
-            else ("Creating primary" if count == 0 else "Creating additional")
-        )
-        print(f"{action} FloatingWindow ({count} existing)...")
+            windows[-1].update_ans(packet)
+            return
+        except Exception as exc:
+            print(f"Error updating primary window: {exc}. Attempting to create new.")
+    if reserve_capacity():
         try:
-            with FLOAT_WINDOW_LIST_LOCK:
-                live = [w for w in FLOAT_WINDOW_LIST if w and hasattr(w, "win") and w.win.winfo_exists()]
-                FLOAT_WINDOW_LIST[:] = live
-                while len(FLOAT_WINDOW_LIST) >= MAX_OPEN_FLOAT_WINDOWS:
-                    oldest = FLOAT_WINDOW_LIST.pop(0)
-                    try:
-                        oldest.close()
-                    except Exception:
-                        pass
-            FloatingWindow(master_root, packet)  # Truyền cả packet
-        except Exception as e:
-            print(f"Error creating new floating window: {e}")
+            FloatingWindow(master_root, packet)
+        except Exception as exc:
+            print(f"Error creating floating window: {exc}")
