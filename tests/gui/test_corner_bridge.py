@@ -161,7 +161,7 @@ def test_floating_windows_share_root_bridge(count):
     for i in range(count):
         window = FloatingWindow.__new__(FloatingWindow)
         window.master = SimpleNamespace(_root=lambda: root)
-        window.win = SimpleNamespace(winfo_exists=lambda: True)
+        window.win = SimpleNamespace(winfo_exists=lambda: True, bind=lambda *a, **kw: None)
         window.toggle_visibility = lambda i=i: seen.append(i)
         window._subscribe_corner()
         windows.append(window)
@@ -196,3 +196,61 @@ def test_root_lifecycle_owns_corner_bridge():
     assert "self.root._corner_bridge = CornerBridge(self.root" in init
     assert run.index(".start()") < run.index("self.root.mainloop()")
     assert shutdown.index("bridge.stop()") < shutdown.index("self.root.destroy()")
+
+@pytest.fixture
+def real_corner_window(monkeypatch):
+    import tkinter as tk
+    from src.gui import FloatingWindow as fw
+    root = tk.Tk()
+    root.withdraw()
+    master = tk.Toplevel(root)
+    master.withdraw()
+    bridge = root._corner_bridge = CornerBridge(root, Monitor())
+    window = fw.FloatingWindow.__new__(fw.FloatingWindow)
+    window.master = master
+    window.win = tk.Toplevel(master)
+    window.win.withdraw()
+    window._cancel_timer_loop = lambda: None
+    monkeypatch.setattr(fw, "FLOAT_WINDOW_LIST", [window])
+    try:
+        yield window, bridge
+    finally:
+        bridge.stop()
+        root.destroy()
+
+
+def test_external_destroy_without_transition(real_corner_window):
+    import tkinter as tk
+    window, bridge = real_corner_window
+    window._subscribe_corner()
+    child = tk.Label(window.win)
+    child.destroy()
+    assert window in bridge._subscriptions
+    window.win.destroy()
+    assert window not in bridge._subscriptions
+
+
+def test_partial_registration_failure_rollback(real_corner_window, monkeypatch):
+    window, bridge = real_corner_window
+    register = bridge.register
+    def partial(*args, **kwargs):
+        register(*args, **kwargs)
+        raise RuntimeError("partial registration")
+    monkeypatch.setattr(bridge, "register", partial)
+    with pytest.raises(RuntimeError, match="partial registration"):
+        window._subscribe_corner()
+    window._rollback_initialization()
+    assert window not in bridge._subscriptions
+
+
+def test_retained_rollback_has_subscription(real_corner_window, monkeypatch):
+    window, bridge = real_corner_window
+    destroy = window.win.destroy
+    def fail():
+        raise RuntimeError("before destroy")
+    monkeypatch.setattr(window.win, "destroy", fail)
+    window._rollback_initialization()
+    assert window in bridge._subscriptions
+    monkeypatch.setattr(window.win, "destroy", destroy)
+    destroy()
+    assert window not in bridge._subscriptions

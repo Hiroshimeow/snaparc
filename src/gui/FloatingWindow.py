@@ -1660,9 +1660,20 @@ class FloatingWindow:
         root = master._root() if master is not None else None
         bridge = getattr(root, "_corner_bridge", None)
         if bridge is not None:
-            bridge.register(self, lambda event: self.toggle_visibility(),
-                            alive=self.win.winfo_exists)
+            if not getattr(self, "_corner_destroy_bound", False):
+                self.win.bind("<Destroy>", self._on_corner_destroy, add="+")
+                self._corner_destroy_bound = True
+            try:
+                bridge.register(self, lambda event: self.toggle_visibility(),
+                                alive=self.win.winfo_exists)
+            except Exception:
+                bridge.unregister(self)
+                raise
             self._corner_bridge = bridge
+
+    def _on_corner_destroy(self, event):
+        if event.widget is self.win:
+            self._unsubscribe_corner()
 
     def _unsubscribe_corner(self):
         bridge = getattr(self, "_corner_bridge", None)
