@@ -86,3 +86,40 @@ Fresh G6 PID 48588 clean HEAD f1a1405e279e55c8e21aa4caa1c2f5253ba06ce2; main bas
 - `.plan/snaparc-floating-notes-2026112632/durable/cdpa-20261126-045129-5676e7a7_handoff-hop-4.txt` SHA256 5BEF42B747041CF8539F02BDE7AD5C09325513A98E4B7B34685934BC44B51584
 - `.plan/snaparc-floating-notes-2026112632/snaparc-floating-notes-202611263-plan2_turn1_cdpa-20261126-045129-5676e7a7.md` SHA256 EBDB3590B0F2C01A2A92298DFB508419A10E2F6B031D55CEE12B3474F10C991F
 - `.plan/snaparc-floating-notes-2026112632/snaparc-floating-notes-202611263-dev2_turn1_cdpa-20261126-045129-5676e7a7.md` SHA256 38860E1C7AE70BDB1F88BD5226388E6615B049DFBD8239BF527CD0D3B6316535
+
+## Replacement PLAN turn 7 - integrated lifecycle review checkpoint
+G6 pre-ledger HEAD db8868d6f506a005e3a9e9ccaea1a0f674912b7b, clean; main base unchanged. Applied commits cfacd779 and db8868d. Independent REVIEW2 fresh 144 focused tests +3 subtests and 13 real Tk withdrawn probes all PASS, exact exits 0; W01 bounded PASS, W06 bounded protected regression PASS/overall PARTIAL (real tray/STT/Ctrl+N/shutdown outstanding). W02-W05 N01-N11 M01-M06 OPEN; P01 PARTIAL. Native foreground/hotplug/comparison/full suite NOT_MEASURED. Fresh PLAN PID 2404 confirms six predecessor exact CDP URL matches zero, all six roles offline, stopped tasks no active hop, only current PLAN execution; PID 50592 no project-associated shell/process matches. Formal cleanup still pending for two predecessors, not a release claim; equivalent runtime quiescence corroborated. Current RUNNING PLAN hop23 route 14/max8; supplied contract permits DEV. Next DEV Slice 2 shared native cursor worker/topology/UI bridge; no redo of lifecycle. Historical full semantic reread incomplete; complete before product edits. No M365 conflict/advice, live data/provider calls/push/release. Full scope unchanged.
+- private prior inventory .plan/snaparc-floating-notes-2026112632/durable/turn5/inventory.txt SHA256 31235DFD38210F419E1AEF34B45194145A499725D22086B34FA40D4528758824
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/1.txt` SHA256 EBDB3590B0F2C01A2A92298DFB508419A10E2F6B031D55CEE12B3474F10C991F
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/2.txt` SHA256 38860E1C7AE70BDB1F88BD5226388E6615B049DFBD8239BF527CD0D3B6316535
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/3.txt` SHA256 46521903F486A6B5F26C79D3D292722EA4D12039CA431EB8F530A8208658DDA4
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/4.txt` SHA256 4E300262026EDF31AD64FC7445447B2F07F039986FDDE432A497AF4FF7CCA75D
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/5.txt` SHA256 0FA81DAE2155F5123E5B9EB2B33860F9CE676CA08CF4B2DEEF308DCADBEE98C9
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/6.txt` SHA256 3573AE6CBAF79C0467BEA753237E69F4B1C1A618E2A4994D73FF63A7BEF3B2EB
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/7.txt` SHA256 3623865520525AAFE3009115877216414C84B4735BEA4CF8391CD7900C2C8234
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/8.txt` SHA256 A74A6F3B79FC9D3D77A144C6164EBD8D13382A3E414E8E0D1F99D44BC54427C7
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/9.txt` SHA256 198AC62C1F87D5E3AA6D5DAE2F269F2994E5EB7098CB6B535772192A39B8535B
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/10.txt` SHA256 6975F851880F23778FD147C6953AE29FCE6B9B500EE4755E8DBF06EFCD449D0F
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/11.txt` SHA256 54900278220AC5F49F5A248084C6495EFF9ED80755A050D061D1C4A0DF1CD02E
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/12.txt` SHA256 2D04D214B8A16A5D6C178CA26BA88F0F4F98FAA56A43E85D103A98384338B0AC
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/13.txt` SHA256 6AAAAB21F40221294E898F926A945E5C22FAE054D5BAF078CCA9155C964EE843
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/14.txt` SHA256 1563422FF3E9077A9EF20B801C64C1ACA79F4EC5948F938862AE7B9E6659A7B2
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/15.txt` SHA256 2A154561FB1236606CDAB80A68678CFE96DEA215637D602D506FC617BEF37966
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/16.txt` SHA256 EB83B76DB76E78CA2D768E7985F78ADD1CAE237D81E352EA3FE02E7F584EA117
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/runtime-current-handoff.txt` SHA256 A99C2FF8557C404D1D8DA39AF6BE77FB3A23BA3425B15649BD290EB700293122
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-10.txt` SHA256 52CE699539D30236BF69184BCBA9CD736A7E615F07310F64E840F6FEFF2AAAAF
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-13.txt` SHA256 90875D62352D2CB84CE66509C1225F3B6C1936608B8FED0FC95DCFCC2536EB8A
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-14.txt` SHA256 55B552D1ADE61F22B95378EB01742C8AAEA507BAD2264D50A6CA58B018A32927
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-15.txt` SHA256 4EE079E4E731BA88F791C7FE9FD984C8C85B357920082989C87471B547B5005F
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-17.txt` SHA256 757CE832CEF8084F5AB5832AB8D45D762800A70ACF9890ED6C962E8072CF3E3F
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-18.txt` SHA256 23C2823937540FF0EF9A923F65EF9C58BBA74D29E8642CA72E942726A11359A1
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-2.txt` SHA256 B9B7554BD2FC85580D632CA8B180A971EAEF995D7791F160A465B0EBD54B85F4
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-20.txt` SHA256 30170EACED05FDBF531784932BDD24631075335BB35028A7D73E5639A9CB4345
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-21.txt` SHA256 7E07DD301107C5A0DB8143916B3262B458D2AA1F04431D39CCF8A45811DE6A5D
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-22.txt` SHA256 45F3BA44B3178AC6049306ECC4B90F989F7F334CF60585FD23898ABE5B7B3F6D
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-4.txt` SHA256 5BEF42B747041CF8539F02BDE7AD5C09325513A98E4B7B34685934BC44B51584
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-5.txt` SHA256 938857BF63E215DFA165F574CE1E35195D7772BECDF945932302B189C6F0AF01
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-6.txt` SHA256 053B8E7D21810B9458481286F3BDBA3DC2523EF1C85FE16134B2E5E552173D53
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-7.txt` SHA256 331D638C1D9160EDDDED8106E8B8AFDE61048B93D3D45404356BCDB3E0DA753E
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-8.txt` SHA256 DF4739103D7C6491462C0F7E79015C01D918142FFC20F8CD744DEBB89196725C
+- `.plan/snaparc-floating-notes-2026112632/durable/turn7/handoff-hop-9.txt` SHA256 96C22AD24885E24C5BF5E99D296BC74E62761BCAAA08A714B6FDD83564187DD0
