@@ -1,0 +1,16 @@
+# SnapArc floating notes and Markdown implementation plan
+> For CDPA agentic workers: PLAN -> AUDIT -> PLAN -> DEV -> TEST -> REVIEW -> PLAN. Test-driven small slices, independent review.
+Goal: reliable independent notes, centralized lightweight corner tracking and offline rich Markdown.
+Architecture: Tk UI owns GUI; one native cursor worker emits transitions via queue, one serial note writer owns persistence, parser computes block/source ranges and lazy shared diagram renderer handles heavy work.
+Tech: Python 3.12, Tk/customtkinter, Windows native APIs, existing SnapArc services; optional vetted offline Mermaid assets.
+Spec: docs/superpowers/plans/2026-11-26-snaparc-floating-spec.md
+Base: 2f8ef9427989c7dce5e9a3f859a0155403913aa0.
+Global constraints: preserve main semantics/Ctrl+N/FixPrompt, isolated note files/history/STT, no secrets/runtime state in git, no release, no unverified claims.
+This is a source-grounded intake plan, not a final implementation-level design: PLAN must inspect complete owners and produce exact interfaces and tests before DEV; AUDIT reviews those.
+- [ ] Slice 0 baseline: inspect git status, src/gui/FloatingWindow.py, main.py, memory guard, STT request lifecycle, screenshot_chat markdown_render.py and mermaid.py, existing tests and release policies. Capture original CPU/RSS/wakeups/latency, desktop test availability and known failures. Do not copy user config or data; use isolated synthetic fixtures.
+- [ ] Slice 1 deadlock: failing bounded regression using real nonreentrant lock, victim.close re-enters lock; test 7+ cap and existing reuse path; repair outside lock; run focused tests and compare Ctrl+N/FixPrompt unchanged.
+- [ ] Slice 2 corner monitor: tests synthetic rects TL BL TR BR, negative/stacked/offset/DPI/conflicts, enter/exit repeated, topology swap under cursor, worker stop/restart and UI-only dispatch. Implement one native reader, one topology owner and minimal UI queue bridge; test native desk corner latency and compare baseline.
+- [ ] Slice 3 Notes: separate Tk window, focus truth table, X hide, geometry/theme/pin repository and revision debounce writer. Tests fake clock, slow/failed writer, stale completion, corrupt file, restart, exit and note switching; native focus tests including denied foreground and obscured. Verify main registry never contains notes. Add STT request routing as next sub-slice, offline fake provider and late response.
+- [ ] Slice 4 Markdown: parser source ranges and rendering tags, preserve selection/copy, test each format, Vietnamese widths, unfinished stream, literal stars, long input and theme. Then offline Mermaid asset/license selection, lazy renderer, bounded cache, failure fallback, security and stale response tests; no CDN and no per-window browser.
+- [ ] Slice 5 full acceptance: focused tests then existing tests, release audits applicable, offline build/smoke if available, real Windows acceptance and before/after measurements, independent reviewer diff incl hidden data writes, shutdown/threads and protected workflows. Do not change live profile or main checkout.
+Review focus: denied foreground, topology change under cursor, stale save vs latest edit, corrupt existing file, malicious Markdown/late diagram or STT result. Map each to tests. Record exact commands and evidence, no auto-success.
