@@ -28,3 +28,10 @@ All paths relative to exact worktree. Durable API archive root .plan/snaparc-flo
 - `.plan/snaparc-floating-notes-202611262/durable/cdpa-idem-018ea368fa8619892293f56f_handoff-hop-5.txt` SHA256 6D0866271CD511C24181E40BAE06920D60ECD069E92CBEB890255C151B2747A5
 - `.plan/snaparc-floating-notes-202611262/durable/cdpa-idem-018ea368fa8619892293f56f_handoff-hop-7.txt` SHA256 F5DB9789FFE5647117698404253BFDED901AB9B1CEA1118763440BBC776020D8
 - `.plan/snaparc-floating-notes-202611262/durable/cdpa-idem-018ea368fa8619892293f56f_handoff-hop-8.txt` SHA256 BAAD9921CBAD25EE7AA2351AB18659A495792FFA723E143B939055B8CE43F22B
+
+## PLAN turn 3 recovery checkpoint
+Fresh HEAD 1261f248950bd490c9d97424b9b0fb3eb0ef6f6d; main unchanged; only existing untracked lifecycle regression, hash unchanged. Current task RUNNING PLAN route_seq 4/max_routes 8; predecessor STOPPED. DEV2 interrupted without product edits or tests. No new acceptance PASS. Changed strategy: next DEV exclusively bounded Slice 1 lifecycle implementation, checkpoint and route TEST for independent focused evidence; later slices remain mandatory, successor coordination before budget exhaustion. No new writer or duplicate Send. No M365 conflict or advice.
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_3.txt` SHA256 AF88DD77B3CCD4B4EBCCDA38FCE5E7CA5D81988D8F52EDB734FBE88F4F7A9086
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_4.txt` SHA256 968A61B9BCCCB54D8AACB006B733FDCB0C454E571A9CF76BB2FF6C6A6E414166
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_handoff-hop-5.txt` SHA256 CC62A293A2E3950375D1247293637A554DF03F55E667D3DCE9F669A66FE30ECD
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_handoff-hop-7.txt` SHA256 C8756ADFB780E74BCA9D6F6468507C6D93BC209B8BB019BE79CEFEE13828CAA8
