@@ -18,6 +18,7 @@ from src.core.event_bus import AppEventBus
 from src.core.memory_guard import MemoryGuard
 from src.core.model_state import ModelStateStore
 from src.gui.FloatingWindow import FLOAT_WINDOW_LIST, show_floating_window
+from src.gui.corner_bridge import CornerBridge
 try:
     from src.gui.custom_prompt_dialog import show_custom_prompt_dialog
 except ImportError:
@@ -127,6 +128,7 @@ class ScreenshotApp:
     def __init__(self):
         self.root = tk.Tk()
         self.root.withdraw()
+        self.root._corner_bridge = CornerBridge(self.root)
 
         # --- Config Manager & Core v1.1 State ---
         self.config_manager = ConfigManager(os.path.join(BASE_DIR, "config.yaml"))
@@ -1480,6 +1482,8 @@ class ScreenshotApp:
         try:
             if any(arg in sys.argv[1:] for arg in ("--open-chat", "--open-lanbot")):
                 self.root.after(350, lambda: self._open_screenshot_chat({"mode": "show"}))
+            if not self.root._corner_bridge.start():
+                raise RuntimeError("Corner monitor startup failed")
             self.icon.run_detached()
             self.root.mainloop()
         except KeyboardInterrupt:
@@ -1496,6 +1500,9 @@ class ScreenshotApp:
 
     def on_exit(self, icon, item):
         print("Exiting application...")
+        bridge = getattr(self.root, "_corner_bridge", None)
+        if bridge is not None and not bridge.stop():
+            print("Corner monitor stop timed out; dispatch disabled.")
         self.animator.stop_animation()
         self.input_handler.stop_mouse_listener()
         self.hotkey_manager.stop()

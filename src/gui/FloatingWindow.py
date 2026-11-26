@@ -2,9 +2,7 @@
 import tkinter as tk
 from tkinter import font as tkfont, simpledialog
 import xml.etree.ElementTree as ET
-import ctypes
 import os
-import time
 import threading
 from collections import deque
 import sys
@@ -17,14 +15,6 @@ from src.utils.prompt_store import save_prompt_to_toml
 WORKSPACE_UI_AVAILABLE = False
 CHAT_UI_AVAILABLE = False
 MAX_OPEN_FLOAT_WINDOWS = 6
-
-try:
-    import pyautogui
-
-    PYAUTOGUI_AVAILABLE = True
-except ImportError:
-    PYAUTOGUI_AVAILABLE = False
-    print("Warning: pyautogui not found. Auto-hide feature disabled.")
 
 CONFIG_FILE = "data/float_config.xml"
 FLOAT_WINDOW_LIST = []  # Global list to manage active windows
@@ -174,8 +164,7 @@ class FloatingWindow:
         self._cancel_timer_loop()
         win = getattr(self, "win", None)
         textbox = getattr(self, "textbox", None)
-        for owner, job in ((getattr(self, "master", None), getattr(self, "_check_mouse_job", None)),
-                           (win, getattr(textbox, "_md_timer", None))):
+        for owner, job in ((win, getattr(textbox, "_md_timer", None)),):
             if owner is not None and job:
                 try:
                     owner.after_cancel(job)
@@ -187,6 +176,13 @@ class FloatingWindow:
             except Exception as exc:
                 print(f"Error rolling back floating window: {exc}")
         alive = _window_may_be_alive(self)
+        if not alive:
+            self._unsubscribe_corner()
+        elif getattr(self, "_corner_bridge", None) is None:
+            try:
+                self._subscribe_corner()
+            except Exception as exc:
+                print(f"Corner subscription rollback failed: {exc}")
         with FLOAT_WINDOW_LIST_LOCK:
             if not alive and self in FLOAT_WINDOW_LIST:
                 FLOAT_WINDOW_LIST.remove(self)
@@ -225,7 +221,6 @@ class FloatingWindow:
         self.theme_name = self.config.get("theme", ConfigManager.DEFAULT_CONFIG["theme"])
         self.theme = FLOAT_UI_THEMES.get(self.theme_name, FLOAT_UI_THEMES["dark"])
         self.visible = True
-        self.last_in_corner = False
         self._move_start_x = 0
         self._move_start_y = 0
         self._win_x = 0
@@ -239,19 +234,10 @@ class FloatingWindow:
         self._orig_width_left = 0
         self._orig_height_left = 0
         self._orig_win_x = 0
-        self._check_mouse_job = None
-        self._auto_hide_interval_visible = 350
-        self._auto_hide_interval_hidden = 175
         self.pin_popup = None
         self.pin_listbox = None
         self.pin_item_menu = None
         self._pinned_entries_cache = []
-        self._corner_threshold = 10
-        self._monitor_rects_cache = []
-        self._monitor_trigger_zones = []
-        self._monitor_layout_signature = None
-        self._next_monitor_layout_refresh = 0.0
-        self._monitor_layout_refresh_interval = 1.5
 
         self.ghost_window = None
         self.offset_x = 0
@@ -538,13 +524,6 @@ class FloatingWindow:
 
         # -----------------------------------------
 
-        self._refresh_monitor_layout(force=True)
-
-        if PYAUTOGUI_AVAILABLE:
-            self.check_global_mouse_position()
-        else:
-            print("Auto-hide disabled as pyautogui is not available.")
-
         # Start timer loop LAST
         self._start_timer_loop()
 
@@ -553,6 +532,7 @@ class FloatingWindow:
             FLOAT_WINDOW_LIST.append(self)
         self.win.deiconify()
         self.win.lift()
+        self._subscribe_corner()
         print(f"FloatingWindow initialized. Total windows: {len(FLOAT_WINDOW_LIST)}")
 
     def _start_timer_loop(self):
@@ -1675,290 +1655,20 @@ class FloatingWindow:
         self.win.geometry(f"{new_w}x{new_h}+{new_x}+{self.win.winfo_y()}")
         # Không cần place lại resizer
 
-    def _enumerate_monitor_rects(self):
-        monitor_rects = []
+    def _subscribe_corner(self):
+        master = getattr(self, "master", None)
+        root = master._root() if master is not None else None
+        bridge = getattr(root, "_corner_bridge", None)
+        if bridge is not None:
+            bridge.register(self, lambda event: self.toggle_visibility(),
+                            alive=self.win.winfo_exists)
+            self._corner_bridge = bridge
 
-        try:
-            class RECT(ctypes.Structure):
-                _fields_ = [
-                    ("left", ctypes.c_long),
-                    ("top", ctypes.c_long),
-                    ("right", ctypes.c_long),
-                    ("bottom", ctypes.c_long),
-                ]
-
-            monitor_enum_proc = ctypes.WINFUNCTYPE(
-                ctypes.c_int,
-                ctypes.c_ulong,
-                ctypes.c_ulong,
-                ctypes.POINTER(RECT),
-                ctypes.c_double,
-            )
-
-            def _callback(h_monitor, hdc_monitor, lprc_monitor, dw_data):
-                rect = lprc_monitor.contents
-                monitor_rects.append((rect.left, rect.top, rect.right, rect.bottom))
-                return 1
-
-            ctypes.windll.user32.EnumDisplayMonitors(
-                0, 0, monitor_enum_proc(_callback), 0
-            )
-        except Exception as e:
-            print(f"Error enumerating monitors: {e}")
-
-        if not monitor_rects:
-            screen_w = self.master.winfo_screenwidth()
-            screen_h = self.master.winfo_screenheight()
-            monitor_rects.append((0, 0, screen_w, screen_h))
-
-        return sorted(monitor_rects)
-
-    def _point_in_rect(self, x, y, rect):
-        left, top, right, bottom = rect
-        return left <= x < right and top <= y < bottom
-
-    def _ranges_overlap(self, start_a, end_a, start_b, end_b):
-        return max(start_a, start_b) < min(end_a, end_b)
-
-    def _is_side_blocked(
-        self,
-        current_rect,
-        other_rect,
-        segment,
-        side,
-        tolerance,
-    ):
-        left, top, right, bottom = current_rect
-        other_left, other_top, other_right, other_bottom = other_rect
-        seg_start, seg_end = segment
-
-        if side == "top":
-            return (
-                other_bottom <= top
-                and top - other_bottom <= tolerance
-                and self._ranges_overlap(other_left, other_right, seg_start, seg_end)
-            )
-        if side == "bottom":
-            return (
-                other_top >= bottom
-                and other_top - bottom <= tolerance
-                and self._ranges_overlap(other_left, other_right, seg_start, seg_end)
-            )
-        if side == "left":
-            return (
-                other_right <= left
-                and left - other_right <= tolerance
-                and self._ranges_overlap(other_top, other_bottom, seg_start, seg_end)
-            )
-        return (
-            other_left >= right
-            and other_left - right <= tolerance
-            and self._ranges_overlap(other_top, other_bottom, seg_start, seg_end)
-        )
-
-    def _is_corner_exposed(
-        self,
-        current_rect,
-        all_rects,
-        horizontal_segment,
-        vertical_segment,
-        horizontal_side,
-        vertical_side,
-    ):
-        h_start, h_end = horizontal_segment
-        v_start, v_end = vertical_segment
-        left, top, right, bottom = current_rect
-        side_tolerance = max(self._corner_threshold * 2, 40)
-
-        for rect in all_rects:
-            if rect == current_rect:
-                continue
-
-            if self._is_side_blocked(
-                current_rect,
-                rect,
-                (h_start, h_end),
-                horizontal_side,
-                side_tolerance,
-            ):
-                return False
-
-            if self._is_side_blocked(
-                current_rect,
-                rect,
-                (v_start, v_end),
-                vertical_side,
-                side_tolerance,
-            ):
-                return False
-
-        corner_probes = {
-            ("top", "left"): [(left - 1, top), (left, top - 1), (left - 1, top - 1)],
-            ("bottom", "left"): [(left - 1, bottom - 1), (left, bottom), (left - 1, bottom)],
-            ("top", "right"): [(right, top), (right - 1, top - 1), (right, top - 1)],
-            ("bottom", "right"): [(right, bottom - 1), (right - 1, bottom), (right, bottom)],
-        }
-
-        for probe_x, probe_y in corner_probes[(horizontal_side, vertical_side)]:
-            for rect in all_rects:
-                if rect == current_rect:
-                    continue
-                if self._point_in_rect(probe_x, probe_y, rect):
-                    return False
-        return True
-
-    def _build_corner_zone(self, rect, corner_name):
-        left, top, right, bottom = rect
-        threshold = self._corner_threshold
-
-        if corner_name == "top_left":
-            return (left, top, min(right, left + threshold), min(bottom, top + threshold))
-        if corner_name == "bottom_left":
-            return (left, max(top, bottom - threshold), min(right, left + threshold), bottom)
-        if corner_name == "top_right":
-            return (max(left, right - threshold), top, right, min(bottom, top + threshold))
-        return (max(left, right - threshold), max(top, bottom - threshold), right, bottom)
-
-    def _pick_corner_trigger(self, rect, all_rects):
-        left, top, right, bottom = rect
-        threshold = self._corner_threshold
-        candidates = [
-            (
-                "top_left",
-                (left, min(right, left + threshold)),
-                (top, min(bottom, top + threshold)),
-                "top",
-                "left",
-            ),
-            (
-                "bottom_left",
-                (left, min(right, left + threshold)),
-                (max(top, bottom - threshold), bottom),
-                "bottom",
-                "left",
-            ),
-            (
-                "top_right",
-                (max(left, right - threshold), right),
-                (top, min(bottom, top + threshold)),
-                "top",
-                "right",
-            ),
-            (
-                "bottom_right",
-                (max(left, right - threshold), right),
-                (max(top, bottom - threshold), bottom),
-                "bottom",
-                "right",
-            ),
-        ]
-
-        for corner_name, horizontal_segment, vertical_segment, horizontal_side, vertical_side in candidates:
-            if self._is_corner_exposed(
-                rect,
-                all_rects,
-                horizontal_segment,
-                vertical_segment,
-                horizontal_side,
-                vertical_side,
-            ):
-                return {
-                    "corner": corner_name,
-                    "zone": self._build_corner_zone(rect, corner_name),
-                    "rect": rect,
-                }
-
-        return {
-            "corner": "top_left",
-            "zone": self._build_corner_zone(rect, "top_left"),
-            "rect": rect,
-        }
-
-    _GLOBAL_MONITOR_RECTS = []
-    _GLOBAL_TRIGGER_ZONES = []
-    _GLOBAL_LAYOUT_SIG = None
-    _GLOBAL_NEXT_REFRESH = 0.0
-
-    def _refresh_monitor_layout(self, force=False):
-        current_time = time.time()
-        cls = type(self)
-        if not force and current_time < cls._GLOBAL_NEXT_REFRESH and cls._GLOBAL_MONITOR_RECTS:
-            self._monitor_rects_cache = cls._GLOBAL_MONITOR_RECTS
-            self._monitor_trigger_zones = cls._GLOBAL_TRIGGER_ZONES
-            self._monitor_layout_signature = cls._GLOBAL_LAYOUT_SIG
-            return
-
-        rects = self._enumerate_monitor_rects()
-        layout_signature = tuple(rects)
-        if force or layout_signature != cls._GLOBAL_LAYOUT_SIG:
-            cls._GLOBAL_MONITOR_RECTS = rects
-            cls._GLOBAL_TRIGGER_ZONES = [
-                self._pick_corner_trigger(rect, rects) for rect in rects
-            ]
-            cls._GLOBAL_LAYOUT_SIG = layout_signature
-        self._monitor_rects_cache = cls._GLOBAL_MONITOR_RECTS
-        self._monitor_trigger_zones = cls._GLOBAL_TRIGGER_ZONES
-        self._monitor_layout_signature = cls._GLOBAL_LAYOUT_SIG
-        cls._GLOBAL_NEXT_REFRESH = current_time + max(30.0, float(self._monitor_layout_refresh_interval))
-
-    def _get_trigger_corner_at(self, x, y):
-        for trigger in self._monitor_trigger_zones:
-            left, top, right, bottom = trigger["zone"]
-            if left <= x < right and top <= y < bottom:
-                return trigger
-        return None
-
-    # --- Auto Hide/Show Logic ---
-    def check_global_mouse_position(self):
-        # Hủy job cũ nếu có
-        if self._check_mouse_job:
-            try:
-                self.master.after_cancel(self._check_mouse_job)
-            except ValueError:
-                pass
-            self._check_mouse_job = None
-
-        # Kiểm tra cửa sổ còn tồn tại không
-        if not self.win.winfo_exists() or not self.master.winfo_exists():
-            return  # Dừng kiểm tra nếu cửa sổ đã đóng
-
-        try:
-            # Chỉ kiểm tra nếu pyautogui khả dụng
-            if PYAUTOGUI_AVAILABLE:
-                self._refresh_monitor_layout()
-                x, y = pyautogui.position()
-                active_trigger = self._get_trigger_corner_at(x, y)
-                in_corner = active_trigger is not None
-
-                # Chỉ toggle khi chuột *đi vào* góc (trạng thái in_corner thay đổi từ False sang True)
-                if in_corner and not self.last_in_corner:
-                    print(
-                        f"Mouse entered trigger corner: cursor=({x}, {y}) corner={active_trigger['corner']} rect={active_trigger['rect']}"
-                    )
-                    self.toggle_visibility()
-                    self.last_in_corner = True  # Đánh dấu đã xử lý việc vào góc
-                elif not in_corner:
-                    self.last_in_corner = False  # Reset cờ khi chuột ra khỏi góc
-
-            next_interval = (
-                self._auto_hide_interval_visible
-                if self.visible
-                else self._auto_hide_interval_hidden
-            )
-            self._check_mouse_job = self.master.after(
-                next_interval, self.check_global_mouse_position
-            )
-
-        except pyautogui.FailSafeException:
-            print("PyAutoGUI Fail-Safe triggered. Pausing auto-hide check.")
-            self._check_mouse_job = self.master.after(
-                2000, self.check_global_mouse_position
-            )
-        except Exception as e:
-            print(f"Error checking mouse position: {e}. Pausing auto-hide check.")
-            self._check_mouse_job = self.master.after(
-                1000, self.check_global_mouse_position
-            )
+    def _unsubscribe_corner(self):
+        bridge = getattr(self, "_corner_bridge", None)
+        if bridge is not None:
+            bridge.unregister(self)
+            self._corner_bridge = None
 
     def toggle_visibility(self):
         if not self.win.winfo_exists():
@@ -1977,16 +1687,9 @@ class FloatingWindow:
     def close(self, event=None):
         self._cancel_timer_loop()
         if not self.win.winfo_exists():
+            self._unsubscribe_corner()
             return
         print(f"Closing FloatingWindow for: {os.path.basename(self.image_path)}")
-
-        # Hủy job kiểm tra chuột
-        if self._check_mouse_job:
-            try:
-                self.master.after_cancel(self._check_mouse_job)
-            except ValueError:
-                pass
-            self._check_mouse_job = None
 
         # Lưu config trước khi hủy cửa sổ
         try:
@@ -2009,7 +1712,11 @@ class FloatingWindow:
             self.snap_history.flush()
         except Exception as e:
             print(f"Error flushing snap history: {e}")
-        self.win.destroy()
+        try:
+            self.win.destroy()
+        finally:
+            if not _window_may_be_alive(self):
+                self._unsubscribe_corner()
 
         # Xóa khỏi danh sách global
         global FLOAT_WINDOW_LIST

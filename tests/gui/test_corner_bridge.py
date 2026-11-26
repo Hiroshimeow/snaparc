@@ -148,3 +148,51 @@ def test_reschedule_failure_stops_reader(stop_ok):
     if not stop_ok:
         assert not bridge.start()
         assert monitor.starts == 1
+
+@pytest.mark.parametrize("count", [0, 1, 5, 6])
+def test_floating_windows_share_root_bridge(count):
+    from src.gui.FloatingWindow import FloatingWindow
+
+    root, monitor = Root(), Monitor()
+    bridge = root._corner_bridge = CornerBridge(root, monitor)
+    assert bridge.start()
+    monitor.emit("main_enter")
+    windows, seen = [], []
+    for i in range(count):
+        window = FloatingWindow.__new__(FloatingWindow)
+        window.master = SimpleNamespace(_root=lambda: root)
+        window.win = SimpleNamespace(winfo_exists=lambda: True)
+        window.toggle_visibility = lambda i=i: seen.append(i)
+        window._subscribe_corner()
+        windows.append(window)
+    root.tick()
+    assert not seen  # pre-registration event is stale
+    monitor.emit("main_enter")
+    root.tick()
+    assert seen == list(range(count))
+    assert monitor.starts == len(root.jobs) == 1
+    for window in windows:
+        window._unsubscribe_corner()
+    monitor.emit("main_enter")
+    root.tick()
+    assert seen == list(range(count))
+    assert bridge.stop()
+    assert not root.jobs
+
+
+def test_no_legacy_floating_reader():
+    from src.gui.FloatingWindow import FloatingWindow
+    assert not hasattr(FloatingWindow, "check_global_mouse_position")
+
+
+def test_root_lifecycle_owns_corner_bridge():
+    import ast
+    from pathlib import Path
+    source = ast.parse(Path("main.py").read_text(encoding="utf-8"))
+    app = next(n for n in source.body if isinstance(n, ast.ClassDef)
+               and n.name == "ScreenshotApp")
+    methods = {n.name: n for n in app.body if isinstance(n, ast.FunctionDef)}
+    init, run, shutdown = (ast.unparse(methods[k]) for k in ("__init__", "run", "on_exit"))
+    assert "self.root._corner_bridge = CornerBridge(self.root" in init
+    assert run.index(".start()") < run.index("self.root.mainloop()")
+    assert shutdown.index("bridge.stop()") < shutdown.index("self.root.destroy()")
