@@ -35,3 +35,15 @@ Fresh HEAD 1261f248950bd490c9d97424b9b0fb3eb0ef6f6d; main unchanged; only existi
 - `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_4.txt` SHA256 968A61B9BCCCB54D8AACB006B733FDCB0C454E571A9CF76BB2FF6C6A6E414166
 - `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_handoff-hop-5.txt` SHA256 CC62A293A2E3950375D1247293637A554DF03F55E667D3DCE9F669A66FE30ECD
 - `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_handoff-hop-7.txt` SHA256 C8756ADFB780E74BCA9D6F6468507C6D93BC209B8BB019BE79CEFEE13828CAA8
+
+## PLAN turn 4 budget exhaustion
+Fresh HEAD c0751c40a3c9309f49b5f4afbbbb20f7fec347ec; clean status; main unchanged at base. Current task RUNNING PLAN route_seq 8/max_routes 8, predecessor STOPPED. Slice 1 candidate commits 2152d6a and c0751c4. Independent TEST on 2152d6a: 5 focused, 21 GUI, 56 protected tests plus 3 subtests reported passing; native 2 PASS/3 FAIL (constructor orphan, reentrant cap overflow, failed guard victim unregistered). DEV corrective c0751c4 reports 13 focused PASS and all five native probes PASS; independent recheck and REVIEW of corrected SHA remain mandatory. W01/W06 PARTIAL; W02-W05, N01-N11, M01-M06 OPEN; P01 PARTIAL. No M365 conflict/advice. No DONE.
+Continuation request: authorized coordinator must dispatch exactly one ordinary successor after this task relinquishes write ownership. Team snaparc-floating-notes-202611263; deterministic idempotency key snaparc-floating-notes-20261126-generation-3; predecessor cdpa-20261126-035007-ebf260c0. Do not depend on DONE from this paused task. Full goal and rules plus ledger and all indexed reports must be supplied. First independent TEST/REVIEW corrected lifecycle, then remaining slices and full acceptance. No duplicate writer.
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_5.txt` SHA256 C41AA6D4EAF7C125E2AB3FD5BE83C0E3264F39401FE3947A7846317DCD13F845
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_6.txt` SHA256 1499FFC84224D3EBACBFF95D81ECD3F26650C8FFB921BF7206C45C23F5A30E74
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_7.txt` SHA256 68A91C6FA6758AC7844638C74ABFE11B7412BA56E38FE95D343C5D41E6659052
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_8.txt` SHA256 BD6F69D361C3191D44B4C3EC403BBEA014A2F7A186C75BEE24A771DFD08B52C2
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_handoff-hop-10.txt` SHA256 D9D3D681B4582174A2330DAB2635124E80D0124695B76DC8E41B2851B28755A4
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_handoff-hop-11.txt` SHA256 A1ED2035A695A61A6B2FDA5E0D3DB3FBB870D764812D7D83041D70A23FDBB269
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_handoff-hop-12.txt` SHA256 995BD6C4539ED686B884AC3680F3E3A5A05BED936E7C738FD9F9675D1EE70839
+- `.plan/snaparc-floating-notes-202611262/durable/cdpa-20261126-035007-ebf260c0_handoff-hop-8.txt` SHA256 1491355E37E61E83360AD62A905BAEE9BF82138E7FD6AEB229669F7733B32C58
