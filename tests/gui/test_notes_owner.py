@@ -36,3 +36,21 @@ def test_corrupt_blocks_writer(tmp_path):
         assert owner.close()
     finally:
         root.destroy()
+
+def test_recovery_control_retry(tmp_path):
+    root=tk.Tk()
+    root.withdraw()
+    bridge=SimpleNamespace(register=lambda *a,**kw:None,unregister=lambda *a:None)
+    owner=NotesOwner.attach(root,bridge,tmp_path)
+    calls=[]
+    try:
+        owner.show_recovery(lambda: calls.append("retry"))
+        root.update()
+        assert owner.recovery.winfo_viewable()
+        owner.retry_button.invoke()
+        assert calls==["retry"]
+        assert owner.close()
+        assert owner.recovery is None
+    finally:
+        owner.close()
+        root.destroy()

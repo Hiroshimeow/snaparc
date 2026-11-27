@@ -138,7 +138,9 @@ def test_warning_shutdown_failure_preserves_startup_error(close_failures, capsys
                and n.name == "ScreenshotApp")
     methods = [n for n in app.body if isinstance(n, ast.FunctionDef)
                and n.name in ("run", "on_exit")]
-    ns = {"sys": SimpleNamespace(argv=["test"]), "FLOAT_WINDOW_LIST": []}
+    ns = {"sys": SimpleNamespace(argv=["test"]), "FLOAT_WINDOW_LIST": [],
+          "NotesOwner": SimpleNamespace(attach=lambda *args: None),
+          "os": __import__("os"), "BASE_DIR": "unused-test-path"}
     exec(compile(ast.Module(body=methods, type_ignores=[]), "main.py", "exec"), ns)
     calls = []
     def record(name):

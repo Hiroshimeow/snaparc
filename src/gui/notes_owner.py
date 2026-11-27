@@ -1,5 +1,6 @@
-﻿"""One root-owned Notes resource group; failed initialization is quarantined."""
+"""One root-owned Notes resource group; failed initialization is quarantined."""
 import time
+import tkinter as tk
 from src.core.notes_store import NotesStore, NotesWriter
 from src.core.notes_metadata import NotesMetadataStore
 from src.core.notes_controller import NotesController
@@ -15,6 +16,8 @@ class NotesOwner:
         self.failure = None
         self.warning = NativeWarning()
         self.ready = False
+        self.recovery = None
+        self.retry_button = None
 
     @classmethod
     def attach(cls, root, bridge, directory):
@@ -65,6 +68,20 @@ class NotesOwner:
             (self.failure or "Save or shutdown incomplete.") +
             "\nOriginal files retained. Retry Exit/Restart; if recovery is required, inspect Notes storage before restarting.")
 
+    def show_recovery(self, retry):
+        if self.recovery is None:
+            self.recovery = tk.Toplevel(self.root)
+            self.recovery.title("Sticky Notes recovery")
+            tk.Label(self.recovery, text="Notes could not close safely. Your data is retained. Retry saving and closing.",
+                     wraplength=420, padx=16, pady=16).pack()
+            self.retry_button = tk.Button(self.recovery, text="Retry exit", command=retry)
+            self.retry_button.pack(pady=12)
+            self.recovery.protocol("WM_DELETE_WINDOW", lambda: None)
+        else:
+            self.retry_button.configure(command=retry)
+        self.recovery.deiconify()
+        self.recovery.lift()
+
     def close(self):
         if self.ready:
             if not self.surface.close():
@@ -72,4 +89,8 @@ class NotesOwner:
         else:
             self._cleanup_partial()
         self.warning.close()
+        if self.recovery is not None:
+            self.recovery.destroy()
+            self.recovery = None
+            self.retry_button = None
         return True

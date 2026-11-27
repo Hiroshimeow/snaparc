@@ -1495,10 +1495,15 @@ class ScreenshotApp:
             print("Exiting via KeyboardInterrupt.")
         finally:
             while self.on_exit(None, None) is False:
+                self._sticky_notes.show_recovery(lambda: self._request_notes_exit(False))
                 try:
                     self.root.mainloop()
                 except KeyboardInterrupt:
                     continue
+                except Exception as recovery_error:
+                    print(f"Notes recovery event loop failed: {recovery_error}")
+                    # Keep the original startup exception as context; do not tear down.
+                    raise
         return "restart" if self.restart_requested else "exit"
 
     def _close_notes(self):
