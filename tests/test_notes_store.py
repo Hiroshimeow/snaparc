@@ -46,3 +46,39 @@ def test_serial_writer_coalesces_and_copies(tmp_path):
     finally:
         release.set()
         writer.close()
+
+@pytest.mark.parametrize("latest", [1, 2])
+def test_wait_ignores_superseded_failure(latest):
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+    def save(doc):
+        calls.append(doc)
+        if len(calls) == 1:
+            raise OSError("old attempt")
+        entered.set()
+        assert release.wait(5)
+    writer = NotesWriter(save)
+    doc = new_document()
+    try:
+        writer.submit(1, doc)
+        assert not writer.wait(1, 2)
+        writer.submit(latest, doc)
+        assert entered.wait(2)
+        # A waiter must remain blocked until the eligible retry completes.
+        done = threading.Event()
+        result = []
+        def wait():
+            result.append(writer.wait(1, 3))
+            done.set()
+        waiter = threading.Thread(target=wait)
+        waiter.start()
+        try:
+            assert not done.wait(.15)
+        finally:
+            release.set()
+            waiter.join(4)
+        assert result == [True]
+        assert writer.wait(latest, 2)
+    finally:
+        release.set()
+        writer.close()

@@ -1,4 +1,4 @@
-﻿"""Isolated Sticky Notes storage and serial revision writer."""
+"""Isolated Sticky Notes storage and serial revision writer."""
 import copy
 import json
 import os
@@ -81,6 +81,7 @@ class NotesWriter:
         self._save = save
         self._cv = threading.Condition()
         self._pending = None
+        self._inflight = None
         self._submitted = 0
         self.saved_revision = 0
         self.error = None
@@ -93,7 +94,9 @@ class NotesWriter:
         with self._cv:
             if self._closed or revision < self._submitted:
                 raise RuntimeError("Writer closed or stale revision")
-            if revision == self._submitted and self.error is None:
+            if revision == self._submitted and (
+                    self.saved_revision >= revision or
+                    self._pending is not None or self._inflight is not None):
                 return
             self._submitted = revision
             self._pending = (revision, snapshot)
@@ -107,22 +110,31 @@ class NotesWriter:
                     return
                 revision, snapshot = self._pending
                 self._pending = None
+                self._inflight = revision
             try:
                 self._save(snapshot)
             except Exception as exc:
                 with self._cv:
+                    self._inflight = None
                     self.error = (revision, exc)
                     self._cv.notify_all()
             else:
                 with self._cv:
+                    self._inflight = None
                     self.saved_revision = revision
                     self.error = None
                     self._cv.notify_all()
 
     def wait(self, revision, timeout=None):
         with self._cv:
-            self._cv.wait_for(lambda: self.saved_revision >= revision or
-                              (self.error is not None and self.error[0] >= revision), timeout)
+            def settled():
+                if self.saved_revision >= revision:
+                    return True
+                eligible = ((self._pending is not None and self._pending[0] >= revision)
+                            or (self._inflight is not None and self._inflight >= revision))
+                return not eligible and (self._closed or
+                    (self.error is not None and self.error[0] >= revision))
+            self._cv.wait_for(settled, timeout)
             return self.saved_revision >= revision
 
     def close(self, timeout=5):
