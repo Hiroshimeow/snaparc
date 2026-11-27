@@ -130,13 +130,22 @@ class StickyNotes:
             try:
                 if not self.controller.closed:
                     self._sync()
+                    # Lock input before irreversible admission closure.
+                    self.editor.configure(state="disabled")
+                    if self.editor.cget("state") != "disabled":
+                        raise RuntimeError("Cannot lock Notes editor; retry")
+                self._closing = True
                 if not self.controller.close():
-                    if self.controller.closed:
-                        self._closing = True
                     raise RuntimeError("Notes shutdown incomplete; retry")
             except Exception as exc:
+                if not self.controller.closed:
+                    self._closing = False
+                    try:
+                        if self.editor.cget("state") != "normal":
+                            self.editor.configure(state="normal")
+                    except Exception as restore_error:
+                        return self._shutdown_error(restore_error)
                 return self._shutdown_error(exc)
-            self._closing = True
         try:
             if not self.controller.close():
                 raise RuntimeError("Notes writer shutdown incomplete; retry")
@@ -144,7 +153,6 @@ class StickyNotes:
                 self.bridge.unregister(self)
                 self._unregistered = True
             if self.window.winfo_exists():
-                self.editor.configure(state="disabled") if self.editor.winfo_exists() else None
                 self.window.destroy()
             if self.window.winfo_exists():
                 raise RuntimeError("Notes window destruction incomplete; retry")

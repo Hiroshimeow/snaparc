@@ -75,3 +75,58 @@ def test_close_retains_window_until_destroyed(tmp_path, monkeypatch):
         monkeypatch.setattr(note.window, "destroy", original)
         writer.close()
         root.destroy()
+
+import pytest
+
+@pytest.mark.parametrize("failure", ["join", "unregister", "save", "disable"])
+def test_close_edit_admission(tmp_path, monkeypatch, failure):
+    import time
+    from src.core.notes_store import NotesStore, NotesWriter
+    from src.core.notes_controller import NotesController
+    root = tk.Tk()
+    root.withdraw()
+    store = NotesStore(tmp_path)
+    def fail(*args, **kwargs):
+        raise RuntimeError("injected failure")
+    writer = NotesWriter(fail if failure == "save" else store.save)
+    c = NotesController(store.load(), writer, root.after, root.after_cancel, time.monotonic)
+    subs = {}
+    bridge = SimpleNamespace(register=lambda key, cb, **kw: subs.update({key: (cb, kw)}),
+                             unregister=lambda key: subs.pop(key, None))
+    note = StickyNotes(root, c, bridge, focus=SimpleNamespace(request=lambda w: None))
+    original_close = writer.close
+    original_unregister = bridge.unregister
+    original_configure = note.editor.configure
+    try:
+        note._corner(None)
+        root.update()
+        note.editor.insert("1.0", "saved")
+        root.update()
+        if failure == "join":
+            monkeypatch.setattr(writer, "close", lambda *a: False)
+        elif failure == "unregister":
+            bridge.unregister = fail
+        elif failure == "disable":
+            monkeypatch.setattr(note.editor, "configure", fail)
+        assert not note.close()
+        if failure in ("save", "disable"):
+            assert not c.closed and note.alive()
+            assert note.editor.cget("state") == "normal"
+            note.editor.insert("end", " extra")
+            root.update()
+            assert c.document["draft"]["text"] == "saved extra"
+        else:
+            assert c.closed and not note.alive()
+            assert note.editor.cget("state") == "disabled"
+            note.editor.insert("end", " extra")
+            assert note.editor.get("1.0", "end-1c") == "saved"
+        writer._content.save = store.save
+        monkeypatch.setattr(writer, "close", original_close)
+        monkeypatch.setattr(note.editor, "configure", original_configure)
+        bridge.unregister = original_unregister
+        assert note.close()
+        assert not note.window.winfo_exists() and not subs
+        assert store.load()["draft"]["text"] == ("saved extra" if failure in ("save", "disable") else "saved")
+    finally:
+        writer.close()
+        root.destroy()
