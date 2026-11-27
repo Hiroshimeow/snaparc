@@ -44,6 +44,8 @@ exclude = ["plugins*", "tests*", "data*", "scripts*", "docs*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Keep OS standard handles stable for Tcl/Tk between tests on Windows.
+addopts = "--capture=sys"
 
 [tool.uv]
 package = false
