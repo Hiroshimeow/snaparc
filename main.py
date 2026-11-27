@@ -20,6 +20,7 @@ from src.core.model_state import ModelStateStore
 from src.gui.FloatingWindow import FLOAT_WINDOW_LIST, show_floating_window
 from src.gui.corner_bridge import CornerBridge
 from src.gui.corner_warning import CornerWarningSurface
+from src.gui.notes_owner import NotesOwner
 try:
     from src.gui.custom_prompt_dialog import show_custom_prompt_dialog
 except ImportError:
@@ -1484,6 +1485,8 @@ class ScreenshotApp:
         try:
             if any(arg in sys.argv[1:] for arg in ("--open-chat", "--open-lanbot")):
                 self.root.after(350, lambda: self._open_screenshot_chat({"mode": "show"}))
+            self._sticky_notes = NotesOwner.attach(self.root, self.root._corner_bridge,
+                os.path.join(BASE_DIR, 'data', 'sticky_notes'))
             if not self.root._corner_bridge.start():
                 raise RuntimeError("Corner monitor startup failed")
             self.icon.run_detached()
@@ -1491,7 +1494,11 @@ class ScreenshotApp:
         except KeyboardInterrupt:
             print("Exiting via KeyboardInterrupt.")
         finally:
-            self.on_exit(None, None)
+            while self.on_exit(None, None) is False:
+                try:
+                    self.root.mainloop()
+                except KeyboardInterrupt:
+                    continue
         return "restart" if self.restart_requested else "exit"
 
     def _close_notes(self):
@@ -1529,6 +1536,8 @@ class ScreenshotApp:
         return self._run_on_ui_thread(lambda: self._request_notes_exit(False))
 
     def on_exit(self, icon, item):
+        if getattr(self, '_sticky_notes', None) is not None and not self._close_notes():
+            return False
         print("Exiting application...")
         bridge = getattr(self.root, "_corner_bridge", None)
         if bridge is not None and not bridge.stop():
@@ -1574,6 +1583,7 @@ class ScreenshotApp:
             except Exception:
                 pass
         print("Application exited.")
+        return True
 
     def reset_app(self, icon, item):
         return self._run_on_ui_thread(lambda: self._request_notes_exit(True))

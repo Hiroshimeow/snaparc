@@ -1,0 +1,75 @@
+﻿"""One root-owned Notes resource group; failed initialization is quarantined."""
+import time
+from src.core.notes_store import NotesStore, NotesWriter
+from src.core.notes_metadata import NotesMetadataStore
+from src.core.notes_controller import NotesController
+from src.gui.sticky_notes import StickyNotes
+from src.gui.native_warning import NativeWarning
+
+
+class NotesOwner:
+    def __init__(self, root, bridge):
+        self.root = root
+        self.bridge = bridge
+        self.writer = self.controller = self.surface = None
+        self.failure = None
+        self.warning = NativeWarning()
+        self.ready = False
+
+    @classmethod
+    def attach(cls, root, bridge, directory):
+        existing = getattr(root, "_notes_owner", None)
+        if existing is not None:
+            return existing
+        owner = cls(root, bridge)
+        root._notes_owner = owner
+        try:
+            content, metadata = NotesStore(directory), NotesMetadataStore(directory)
+            doc, meta = content.load(), metadata.load()
+            owner.writer = NotesWriter(content.save, metadata_save=metadata.save)
+            owner.controller = NotesController(doc, owner.writer, root.after,
+                                               root.after_cancel, time.monotonic,
+                                               metadata=meta)
+            owner.surface = StickyNotes.__new__(StickyNotes)
+            StickyNotes.__init__(owner.surface, root, owner.controller, bridge)
+            owner.ready = True
+        except Exception as exc:
+            owner.failure = str(exc)
+            try:
+                owner._cleanup_partial()
+            except Exception as cleanup:
+                owner.failure += "; cleanup incomplete: " + str(cleanup)
+            try:
+                owner.report_failure()
+            except Exception as report:
+                print("Notes warning delivery failed:", report)
+        return owner
+
+    def _cleanup_partial(self):
+        if self.surface is not None:
+            self.surface._closing = True
+            self.bridge.unregister(self.surface)
+            window = getattr(self.surface, "window", None)
+            if window is not None and window.winfo_exists():
+                window.destroy()
+                if window.winfo_exists():
+                    raise RuntimeError("Partial Notes window still exists")
+            self.surface = None
+        if self.writer is not None:
+            if not self.writer.close():
+                raise RuntimeError("Partial Notes writer still active")
+            self.writer = self.controller = None
+
+    def report_failure(self):
+        self.warning.publish("Sticky Notes: " +
+            (self.failure or "Save or shutdown incomplete.") +
+            "\nOriginal files retained. Retry Exit/Restart; if recovery is required, inspect Notes storage before restarting.")
+
+    def close(self):
+        if self.ready:
+            if not self.surface.close():
+                return False
+        else:
+            self._cleanup_partial()
+        self.warning.close()
+        return True

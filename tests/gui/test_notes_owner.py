@@ -1,0 +1,38 @@
+﻿import tkinter as tk
+from types import SimpleNamespace
+from src.gui.notes_owner import NotesOwner
+
+def test_root_singleton(tmp_path):
+    root=tk.Tk()
+    root.withdraw()
+    subs={}
+    bridge=SimpleNamespace(register=lambda key,cb,**kw:subs.update({key:cb}),
+                           unregister=lambda key:subs.pop(key,None))
+    try:
+        owner=NotesOwner.attach(root,bridge,tmp_path)
+        assert owner is NotesOwner.attach(root,bridge,tmp_path)
+        assert owner.surface is not None and len(subs)==1
+        assert owner.controller.writer is owner.writer
+        assert owner.writer.metadata is not None
+        owner.surface.editor.insert("1.0","isolated")
+        assert owner.close()
+        assert not subs
+        from src.core.notes_store import NotesStore
+        assert NotesStore(tmp_path).load()["draft"]["text"]=="isolated"
+    finally:
+        root.destroy()
+
+def test_corrupt_blocks_writer(tmp_path):
+    root=tk.Tk()
+    root.withdraw()
+    path=tmp_path/"notes.json"
+    path.write_bytes(b"broken")
+    try:
+        owner=NotesOwner.attach(root,SimpleNamespace(),tmp_path)
+        assert owner.writer is None and owner.surface is None
+        assert owner.failure
+        assert owner is NotesOwner.attach(root,SimpleNamespace(),tmp_path)
+        assert path.read_bytes()==b"broken"
+        assert owner.close()
+    finally:
+        root.destroy()
