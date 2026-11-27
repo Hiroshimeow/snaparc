@@ -1,0 +1,91 @@
+﻿"""Owner-thread note mutations and single-shot persistence scheduling."""
+import copy
+import threading
+from src.core.notes_store import validate
+
+
+class NotesController:
+    def __init__(self, document, writer, schedule, cancel, clock):
+        validate(document)
+        self._document = copy.deepcopy(document)
+        self.writer = writer
+        self.schedule = schedule
+        self.cancel = cancel
+        self.clock = clock
+        self.owner = threading.get_ident()
+        self.revision = 0
+        self._timer = None
+        self._token = 0
+        self.closed = False
+        self.last_dispatch = None
+
+    def _assert_owner(self):
+        if threading.get_ident() != self.owner:
+            raise RuntimeError("Notes controller requires owner thread")
+
+    @property
+    def document(self):
+        return copy.deepcopy(self._document)
+
+    @property
+    def dirty(self):
+        return self.writer.saved_revision < self.revision
+
+    def _cancel(self):
+        self._token += 1
+        timer, self._timer = self._timer, None
+        if timer is not None:
+            self.cancel(timer)
+
+    def mutate(self, change):
+        self._assert_owner()
+        if self.closed:
+            raise RuntimeError("Notes controller closed")
+        candidate = self.document
+        change(candidate)
+        validate(candidate)
+        if candidate == self._document:
+            return False
+        self._document = copy.deepcopy(candidate)
+        self.revision += 1
+        self._cancel()
+        token = self._token
+        def dispatch():
+            if token != self._token or self.closed:
+                return
+            self._assert_owner()
+            self._timer = None
+            self._token += 1
+            self._submit()
+        self._timer = self.schedule(3000, dispatch)
+        return True
+
+    def edit(self, text):
+        def change(doc):
+            ident = doc["active_id"]
+            note = next(n for n in [doc["draft"], *doc["archive"]]
+                        if n["id"] == (ident or doc["draft"]["id"]))
+            note["text"] = text
+        return self.mutate(change)
+
+    def _submit(self):
+        if self.dirty:
+            self.writer.submit(self.revision, self._document)
+            self.last_dispatch = self.clock()
+
+    def flush(self, timeout=5):
+        self._assert_owner()
+        if self.closed:
+            return not self.dirty
+        self._cancel()
+        self._submit()
+        return self.writer.wait(self.revision, timeout)
+
+    def close(self, timeout=5):
+        self._assert_owner()
+        if self.closed:
+            return self.writer.close(timeout)
+        if not self.flush(timeout):
+            return False
+        self.closed = True
+        return self.writer.close(timeout)
