@@ -340,3 +340,22 @@ def test_topology_persistent_failure_bounded():
     for event in monitor.drain():
         bridge._dispatch(event, bridge._epoch)
     assert attempts == [top.generation]*2 + [newer.generation]*2
+
+def test_topology_liveness_reentry_does_not_redeliver():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    bridge = CornerBridge(Root(), monitor)
+    bridge._running = True
+    top = monitor._reset(build_topology([Display((0,0,800,600),(0,0,800,560))]), "topology")
+    monitor.drain()
+    event = Transition(top.generation, "topology", 1, 0, top)
+    entered = []
+    delivered = []
+    def alive():
+        if not entered:
+            entered.append(True)
+            bridge._dispatch(event, bridge._epoch)
+        return True
+    bridge.register("w", lambda e: pytest.fail("synthetic entry"),
+                    alive=alive, topology=lambda e: delivered.append(e.generation))
+    assert delivered == [top.generation]

@@ -118,7 +118,8 @@ class CornerBridge:
 
     def _deliver_topology(self, key, sub, event, epoch):
         if (sub.topology is None or sub.topology_attempted_generation == event.generation
-                or not self._live_current(key, sub, event, epoch)):
+                or not self._live_current(key, sub, event, epoch)
+                or sub.topology_attempted_generation == event.generation):
             return
         # Prevent reentrant delivery without claiming success prematurely.
         sub.topology_attempted_generation = event.generation
