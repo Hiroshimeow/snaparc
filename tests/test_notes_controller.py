@@ -241,3 +241,62 @@ def test_archive_failed_transition_keeps_content(tmp_path, failure_stage):
         assert NotesStore(tmp_path).load() == c.document
     finally:
         writer.close()
+
+@pytest.mark.parametrize("failure", [None, "content", "metadata"])
+def test_unified_close_retry(tmp_path, failure):
+    from src.core.notes_metadata import NotesMetadataStore
+    content, meta = NotesStore(tmp_path), NotesMetadataStore(tmp_path)
+    failures = [failure]
+    def save_content(doc):
+        if failures[0] == "content":
+            raise OSError("content failure")
+        content.save(doc)
+    def save_meta(doc):
+        if failures[0] == "metadata":
+            raise OSError("metadata failure")
+        meta.save(doc)
+    writer = NotesWriter(save_content, metadata_save=save_meta)
+    clock = Clock()
+    try:
+        c = NotesController(content.load(), writer, clock.schedule, clock.cancel,
+                            lambda: clock.now / 1000, metadata=meta.load())
+        c.edit("latest")
+        c.update_metadata(x=-200, theme="light")
+        assert c.close(2) == (failure is None)
+        if failure:
+            assert not c.closed
+            assert c.dirty == (failure == "content")
+            assert c.metadata_dirty == (failure == "metadata")
+            failures[0] = None
+            assert c.close(2)
+        assert content.load()["draft"]["text"] == "latest"
+        assert meta.load()["x"] == -200
+        assert not clock.jobs
+    finally:
+        writer.close()
+
+
+def test_metadata_debounce(tmp_path):
+    from src.core.notes_metadata import NotesMetadataStore
+    content, meta = NotesStore(tmp_path), NotesMetadataStore(tmp_path)
+    writer = NotesWriter(content.save, metadata_save=meta.save)
+    clock = Clock()
+    try:
+        c = NotesController(content.load(), writer, clock.schedule, clock.cancel,
+                            lambda: clock.now / 1000, metadata=meta.load())
+        assert c.update_metadata(x=-10)
+        stale = next(iter(clock.jobs.values()))[1]
+        clock.advance(2999)
+        assert c.update_metadata(x=-20)
+        stale()
+        assert not c.update_metadata(x=-20)
+        clock.advance(2999)
+        assert not meta.path.exists()
+        clock.advance(1)
+        assert writer.metadata.wait(2, 2)
+        assert not c.metadata_dirty
+        assert meta.load()["x"] == -20
+        assert not content.path.exists()
+        assert c.close()
+    finally:
+        writer.close()

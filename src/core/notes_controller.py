@@ -1,6 +1,7 @@
 """Owner-thread note mutations and single-shot persistence scheduling."""
 import copy
 import threading
+from src.core.notes_metadata import validate_metadata
 from src.core.notes_store import validate, new_document
 
 
@@ -11,7 +12,7 @@ class NotesTransitionError(RuntimeError):
 
 
 class NotesController:
-    def __init__(self, document, writer, schedule, cancel, clock):
+    def __init__(self, document, writer, schedule, cancel, clock, *, metadata=None):
         validate(document)
         self._document = copy.deepcopy(document)
         self.writer = writer
@@ -25,6 +26,15 @@ class NotesController:
         self.closed = False
         self._mutating = False
         self.last_dispatch = None
+        if (metadata is None) != (writer.metadata is None):
+            raise ValueError("Metadata document and writer stream must be paired")
+        if metadata is not None:
+            validate_metadata(metadata)
+        self._metadata = copy.deepcopy(metadata)
+        self.metadata_revision = 0
+        self._meta_timer = None
+        self._meta_token = 0
+        self.join_failed = False
 
     def _assert_owner(self):
         if threading.get_ident() != self.owner:
@@ -159,21 +169,85 @@ class NotesController:
             self.writer.submit(self.revision, self._document)
             self.last_dispatch = self.clock()
 
+    @property
+    def metadata(self):
+        return copy.deepcopy(self._metadata)
+
+    @property
+    def metadata_dirty(self):
+        return self._metadata is not None and self.writer.metadata.saved_revision < self.metadata_revision
+
+    def _cancel_metadata(self):
+        self._meta_token += 1
+        timer, self._meta_timer = self._meta_timer, None
+        if timer is not None:
+            self.cancel(timer)
+
+    def _submit_metadata(self):
+        if self.metadata_dirty:
+            self.writer.metadata.submit(self.metadata_revision, self._metadata)
+
+    def update_metadata(self, **fields):
+        self._assert_owner()
+        self._assert_not_mutating()
+        if self.closed or self._metadata is None:
+            raise RuntimeError("Metadata unavailable")
+        self._mutating = True
+        try:
+            candidate = self.metadata
+            candidate.update(fields)
+            validate_metadata(candidate)
+            if candidate == self._metadata:
+                return False
+            self._metadata = candidate
+            self.metadata_revision += 1
+            self._cancel_metadata()
+            token = self._meta_token
+            def dispatch():
+                self._assert_owner()
+                if token != self._meta_token or self.closed:
+                    return
+                self._meta_timer = None
+                self._meta_token += 1
+                self._submit_metadata()
+            self._meta_timer = self.schedule(3000, dispatch)
+            return True
+        finally:
+            self._mutating = False
+
+    def _flush(self, deadline):
+        self._cancel()
+        self._cancel_metadata()
+        self._submit()
+        self._submit_metadata()
+        content_ok = self.writer.wait(self.revision, max(0, deadline-self.clock()))
+        meta_ok = self._metadata is None or self.writer.metadata.wait(
+            self.metadata_revision, max(0, deadline-self.clock()))
+        return content_ok and meta_ok
+
     def flush(self, timeout=5):
         self._assert_owner()
         self._assert_not_mutating()
         if self.closed:
-            return not self.dirty
-        self._cancel()
-        self._submit()
-        return self.writer.wait(self.revision, timeout)
+            return not self.dirty and not self.metadata_dirty
+        self._mutating = True
+        try:
+            return self._flush(self.clock()+timeout)
+        finally:
+            self._mutating = False
 
     def close(self, timeout=5):
         self._assert_owner()
         self._assert_not_mutating()
-        if self.closed:
-            return self.writer.close(timeout)
-        if not self.flush(timeout):
-            return False
-        self.closed = True
-        return self.writer.close(timeout)
+        self._mutating = True
+        try:
+            deadline = self.clock()+timeout
+            if not self.closed:
+                if not self._flush(deadline):
+                    return False
+                self.closed = True
+            result = self.writer.close(max(0, deadline-self.clock()))
+            self.join_failed = not result
+            return result
+        finally:
+            self._mutating = False
