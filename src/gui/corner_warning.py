@@ -1,4 +1,4 @@
-﻿"""Root-owned warning surface; no modal loop or independent polling."""
+"""Root-owned warning surface; no modal loop or independent polling."""
 import ctypes
 from ctypes import wintypes
 import threading
@@ -9,24 +9,55 @@ class CornerWarningSurface:
     def __init__(self, root):
         self.root = root
         self.owner = threading.get_ident()
+        self.closed = False
         self.window = None
         self.label = None
 
-    def publish(self, warnings):
+    def _assert_owner(self):
         if threading.get_ident() != self.owner:
             raise RuntimeError("Warning surface requires UI owner")
+
+    @staticmethod
+    def _exists(widget):
+        try:
+            return widget is not None and bool(widget.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def _discard(self):
+        window, self.window = self.window, None
+        self.label = None
+        if self._exists(window):
+            window.destroy()
+
+    def close(self):
+        self._assert_owner()
+        self.closed = True
+        self._discard()
+
+    def publish(self, warnings):
+        self._assert_owner()
+        if self.closed:
+            raise RuntimeError("Warning surface is closed")
+        if not self._exists(self.window) or not self._exists(self.label):
+            self._discard()
         if not warnings:
             if self.window is not None:
                 self.window.withdraw()
             return
         if self.window is None:
-            self.window = tk.Toplevel(self.root)
-            self.window.withdraw()
-            self.window.title("SnapArc display warning")
-            self.label = tk.Label(self.window, justify="left", wraplength=480,
-                                  padx=16, pady=16)
-            self.label.pack(fill="both", expand=True)
-            self.window.protocol("WM_DELETE_WINDOW", self.window.withdraw)
+            window = tk.Toplevel(self.root)
+            try:
+                window.withdraw()
+                window.title("SnapArc display warning")
+                label = tk.Label(window, justify="left", wraplength=480,
+                                 padx=16, pady=16)
+                label.pack(fill="both", expand=True)
+                window.protocol("WM_DELETE_WINDOW", window.withdraw)
+            except Exception:
+                window.destroy()
+                raise
+            self.window, self.label = window, label
         self.label.configure(text="\n".join(warnings) +
                              "\nCheck Windows display settings.")
         self.window.update_idletasks()

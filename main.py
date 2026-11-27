@@ -1505,6 +1505,9 @@ class ScreenshotApp:
         bridge = getattr(self.root, "_corner_bridge", None)
         if bridge is not None and not bridge.stop():
             print("Corner monitor stop timed out; dispatch disabled.")
+        warning = getattr(self, "_corner_warning", None)
+        if warning is not None:
+            warning.close()
         self.animator.stop_animation()
         self.input_handler.stop_mouse_listener()
         self.hotkey_manager.stop()
