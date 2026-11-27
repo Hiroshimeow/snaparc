@@ -545,3 +545,8 @@ PID25224 RUNNING DEV turn22 route50; PID23612 sole RUNNING SnapArc task, six STO
 - .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn21_cdpa-20261126-110513-584fc0c0.md SHA256 19355E68116981DB6A970AD323EEC4D9BB07ED2AE50CD0C5A9D543BBE8DD55ED
 - .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-review_turn2_cdpa-20261126-110513-584fc0c0.md SHA256 8522EA6B120E372CE32D08C1EF6FC62DD30DCBA304683CB1FBA6270152F8ADE6
 - .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-plan_turn16_cdpa-20261126-110513-584fc0c0.md SHA256 032615161591C8BC4CB0D79B4E97E5565007E2A4DA46A75B56858B5A8858244A
+
+## TEST11 / DEV23 checkpoint
+TEST11 bounded restart/schema/atomic failure/coalescing PASS; N08/N09 wait barrier FAIL: old error prematurely ends same-revision retry or newer eligible snapshot. DEV23 admitted; prior sole writer/AUDIT evidence inherited. Regression-first attempt tracking correction; debounce/archive/UI remain open. No live data.
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn11_cdpa-20261126-110513-584fc0c0.md SHA256 A8F17FCFEEAF4541ECDCF31C50957FCBE83F572F9138664AB94FFCFAFE7BDD03
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn22_cdpa-20261126-110513-584fc0c0.md SHA256 38D5C5486974BBC01132065BCA1F90A774D52488852247654700AA4922657458
