@@ -599,3 +599,8 @@ PID55796 clean product HEAD 468a1075a63edba7bd76f327a575dcccb76c356f, main uncha
 TEST19 38 passing cases, bounded native visibility/save failure retention PASS, nonnull foreground unavailable. Exceptional destruction FAIL: close falsely acknowledges live orphan after Tk destroy raises. DEV31 admitted; prior sole writer/AUDIT inherited. Regression-first teardown ownership correction; no live data.
 - .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn19_cdpa-20261126-110513-584fc0c0.md SHA256 B507556A44AF774AF2E1EC5E974E0D28D0625FADE7317D5F4ACC82D3F7E87457
 - .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn30_cdpa-20261126-110513-584fc0c0.md SHA256 1ACBB1E0D6493CE22C37573EBE5F295ADAE56D5B0854310E38ED6BC49F303D12
+
+## TEST20 / DEV32 checkpoint
+TEST20 39 passing cases in fresh shards; native persistent and partial destruction retry PASS. N08/N04 FAIL: unregister or join failure leaves visible editable editor after writer admission closed, loses edits. DEV32 admitted; prior sole writer/AUDIT inherited. Regression-first pre-close editor lockout, recoverable durability failure restores editing. No live data.
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn20_cdpa-20261126-110513-584fc0c0.md SHA256 D5C79862753277AF4F056716C07F2FDFB893BE9860BC430910E3E54E09C22DB2
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn31_cdpa-20261126-110513-584fc0c0.md SHA256 AB209F13D7039B30AE566F5D9F27AC757753E369DC7C3716811A5914E0116737
