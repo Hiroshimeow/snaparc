@@ -610,3 +610,8 @@ PID68752 verified clean pre-ledger HEAD/product 9597b4f909202e775b237618dcb50e47
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn32_cdpa-20261126-110513-584fc0c0.md` SHA256 22E76A462C01C75BC2361BF13A4D39AB3967C8C6230B3F52BC14BB4FA95D5724
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn21_cdpa-20261126-110513-584fc0c0.md` SHA256 019BDC4B754442D1B4F2052BFDA73257C73CC04E79CE0F580D0F4EC7BAED4F00
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-review_turn9_cdpa-20261126-110513-584fc0c0.md` SHA256 65AB29BCBB049B28554DA1FAAEB1C151503FBEF117FF22CAD1C0DA7DD8C3ED11
+
+## TEST22 / DEV34 checkpoint
+TEST22 39 cases plus 3 subtests PASS; normal exit/restart gate bounded PASS, integrated construction and run/on_exit gate absent, reporter absent. DEV34 admitted, inherited prior sole writer/AUDIT. Root ownership and actual lifecycle integration next; no live data.
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn22_cdpa-20261126-110513-584fc0c0.md SHA256 F951177DFC5F373BDCDE59621840C56F9A2E7FE143F17A605DEDB68826AE08CB
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn33_cdpa-20261126-110513-584fc0c0.md SHA256 23D830DFB303EC4A8808B32D703D8265F812A0FFD45E836C680DF500663ECE80
