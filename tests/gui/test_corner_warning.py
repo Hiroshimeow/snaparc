@@ -1,4 +1,4 @@
-﻿"""Root diagnostic wiring, without loading live application configuration."""
+"""Root diagnostic wiring, without loading live application configuration."""
 import ast
 from pathlib import Path
 from types import SimpleNamespace
@@ -70,13 +70,62 @@ def test_warning_partial_construction_retry(monkeypatch):
         def fail(*args, **kwargs):
             raise RuntimeError("injected label construction failure")
         monkeypatch.setattr(tk, "Label", fail)
+        fallback = surface._fallback.publish
+        monkeypatch.setattr(surface._fallback, "publish", fail)
         with pytest.raises(RuntimeError, match="injected"):
             surface.publish(("Synthetic warning",))
         assert surface.window is None and surface.label is None
         assert not root.winfo_children()
         monkeypatch.setattr(tk, "Label", original)
+        monkeypatch.setattr(surface._fallback, "publish", fallback)
         surface.publish(("Synthetic warning",))
         assert surface.window.winfo_exists()
         surface.close()
     finally:
+        root.destroy()
+
+def test_warning_native_fallback_recovery_and_close(monkeypatch):
+    import ctypes
+    from ctypes import wintypes
+    import tkinter as tk
+    from src.gui import corner_warning as cw
+    root = tk.Tk()
+    root.withdraw()
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    user.IsWindowVisible.argtypes = [wintypes.HWND]
+    user.IsWindowVisible.restype = wintypes.BOOL
+    user.IsWindow.argtypes = [wintypes.HWND]
+    user.IsWindow.restype = wintypes.BOOL
+    user.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    user.GetWindowTextLengthW.restype = ctypes.c_int
+    user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user.GetWindowTextW.restype = ctypes.c_int
+    original = ctypes.WinDLL
+    class FailedPrimary:
+        def __getattr__(self, name):
+            if name == "SetWindowPos":
+                return lambda *args: False
+            return getattr(user, name)
+    monkeypatch.setattr(cw.ctypes, "WinDLL", lambda name, **kw:
+                        FailedPrimary() if name == "user32" else original(name, **kw))
+    surface = cw.CornerWarningSurface(root)
+    try:
+        surface.publish(("Synthetic display warning",))
+        hwnd = surface._fallback.hwnd
+        assert hwnd and user.IsWindowVisible(hwnd)
+        assert surface.window is None
+        buf = ctypes.create_unicode_buffer(user.GetWindowTextLengthW(hwnd)+1)
+        user.GetWindowTextW(hwnd, buf, len(buf))
+        assert "Synthetic display warning" in buf.value
+        assert "Check Windows display settings." in buf.value
+        assert root.state() == "withdrawn"
+        surface.publish(())
+        assert not user.IsWindowVisible(hwnd)
+        surface.publish(("Changed synthetic warning",))
+        assert surface._fallback.hwnd == hwnd and user.IsWindowVisible(hwnd)
+        surface.close()
+        assert not user.IsWindow(hwnd)
+        surface.close()
+    finally:
+        surface.close()
         root.destroy()

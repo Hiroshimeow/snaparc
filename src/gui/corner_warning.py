@@ -3,6 +3,7 @@ import ctypes
 from ctypes import wintypes
 import threading
 import tkinter as tk
+from src.gui.native_warning import NativeWarning
 
 
 class CornerWarningSurface:
@@ -10,6 +11,7 @@ class CornerWarningSurface:
         self.root = root
         self.owner = threading.get_ident()
         self.closed = False
+        self._fallback = NativeWarning()
         self.window = None
         self.label = None
 
@@ -33,12 +35,34 @@ class CornerWarningSurface:
     def close(self):
         self._assert_owner()
         self.closed = True
-        self._discard()
+        try:
+            self._discard()
+        finally:
+            self._fallback.close()
 
     def publish(self, warnings):
         self._assert_owner()
         if self.closed:
             raise RuntimeError("Warning surface is closed")
+        if not self._exists(self.root):
+            raise RuntimeError("Warning root is destroyed")
+        if not warnings:
+            try:
+                self._primary(warnings)
+            finally:
+                self._fallback.hide()
+            return
+        try:
+            self._primary(warnings)
+        except Exception:
+            self._discard()
+            self._fallback.publish("SnapArc display warning\n" +
+                                   "\n".join(warnings) +
+                                   "\nCheck Windows display settings.")
+        else:
+            self._fallback.hide()
+
+    def _primary(self, warnings):
         if not self._exists(self.window) or not self._exists(self.label):
             self._discard()
         if not warnings:
