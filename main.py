@@ -1503,7 +1503,10 @@ class ScreenshotApp:
                 return True
         except Exception as exc:
             print(f"Notes close failed: {exc}")
-        notes.report_failure()
+        try:
+            notes.report_failure()
+        except Exception as exc:
+            print(f'Notes failure reporter failed: {exc}')
         return False
 
     def _request_notes_exit(self, restart):
@@ -1515,9 +1518,9 @@ class ScreenshotApp:
         try:
             if not self._close_notes():
                 return False
+            self.root.quit()
             self._exit_authorized = True
             self.restart_requested = restart
-            self.root.quit()
             return True
         finally:
             self._exit_pending = False

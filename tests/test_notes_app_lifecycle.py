@@ -33,3 +33,29 @@ def test_exit_gate(restart):
     assert calls[-2:]==["close","quit"] and app.restart_requested==restart
     action(app,None,None)
     assert calls.count("quit")==1
+
+def test_reporter_failure_does_not_authorize_exit():
+    ns=methods()
+    def fail():
+        raise RuntimeError("reporter failed")
+    app=SimpleNamespace(_sticky_notes=SimpleNamespace(close=lambda:False,report_failure=fail),
+                        restart_requested=False)
+    app._close_notes=lambda:ns["_close_notes"](app)
+    assert not ns["_request_notes_exit"](app,True)
+    assert not getattr(app,"_exit_authorized",False)
+    assert not app.restart_requested
+
+def test_quit_failure_can_retry():
+    ns=methods()
+    calls=[]
+    def quit():
+        calls.append("quit")
+        if len(calls)==1:
+            raise RuntimeError("quit failed")
+    app=SimpleNamespace(_close_notes=lambda:True,root=SimpleNamespace(quit=quit),restart_requested=False)
+    with pytest.raises(RuntimeError):
+        ns["_request_notes_exit"](app,True)
+    assert not getattr(app,"_exit_authorized",False)
+    assert not app.restart_requested
+    assert ns["_request_notes_exit"](app,False)
+    assert calls==["quit","quit"]
