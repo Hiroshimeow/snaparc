@@ -19,6 +19,7 @@ from src.core.memory_guard import MemoryGuard
 from src.core.model_state import ModelStateStore
 from src.gui.FloatingWindow import FLOAT_WINDOW_LIST, show_floating_window
 from src.gui.corner_bridge import CornerBridge
+from src.gui.corner_warning import CornerWarningSurface
 try:
     from src.gui.custom_prompt_dialog import show_custom_prompt_dialog
 except ImportError:
@@ -128,7 +129,8 @@ class ScreenshotApp:
     def __init__(self):
         self.root = tk.Tk()
         self.root.withdraw()
-        self.root._corner_bridge = CornerBridge(self.root)
+        self._corner_warning = CornerWarningSurface(self.root)
+        self.root._corner_bridge = CornerBridge(self.root, diagnostic=self._corner_warning.publish)
 
         # --- Config Manager & Core v1.1 State ---
         self.config_manager = ConfigManager(os.path.join(BASE_DIR, "config.yaml"))
