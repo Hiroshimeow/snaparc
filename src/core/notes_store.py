@@ -84,71 +84,98 @@ class NotesStore:
                 os.unlink(name)
 
 
-class NotesWriter:
-    """One serial worker; latest pending immutable snapshot supersedes older pending."""
-    def __init__(self, save):
-        self._save = save
-        self._cv = threading.Condition()
-        self._pending = None
-        self._inflight = None
-        self._submitted = 0
+class _Stream:
+    def __init__(self, owner, save):
+        self.owner = owner
+        self.save = save
+        self.pending = None
+        self.inflight = None
+        self.submitted = 0
         self.saved_revision = 0
         self.error = None
-        self._closed = False
-        self._thread = threading.Thread(target=self._run, name="StickyNotesWriter", daemon=True)
-        self._thread.start()
 
     def submit(self, revision, document):
         snapshot = copy.deepcopy(document)
-        with self._cv:
-            if self._closed or revision < self._submitted:
+        with self.owner._cv:
+            if self.owner._closed or revision < self.submitted:
                 raise RuntimeError("Writer closed or stale revision")
-            if revision == self._submitted and (
+            if revision == self.submitted and (
                     self.saved_revision >= revision or
-                    self._pending is not None or self._inflight is not None):
+                    self.pending is not None or self.inflight is not None):
                 return
-            self._submitted = revision
-            self._pending = (revision, snapshot)
-            self._cv.notify_all()
+            self.submitted = revision
+            if self.pending is None:
+                self.owner._ready.append(self)
+            self.pending = (revision, snapshot)
+            self.owner._cv.notify_all()
+
+    def wait(self, revision, timeout=None):
+        with self.owner._cv:
+            def settled():
+                if self.saved_revision >= revision:
+                    return True
+                eligible = ((self.pending is not None and self.pending[0] >= revision)
+                            or (self.inflight is not None and self.inflight >= revision))
+                return not eligible and (self.owner._closed or
+                    (self.error is not None and self.error[0] >= revision))
+            self.owner._cv.wait_for(settled, timeout)
+            return self.saved_revision >= revision
+
+
+class NotesWriter:
+    """One serial worker, independent coalescing and barriers per stream."""
+    def __init__(self, save, *, metadata_save=None):
+        self._cv = threading.Condition()
+        self._ready = []
+        self._closed = False
+        self._content = _Stream(self, save)
+        self.metadata = _Stream(self, metadata_save) if metadata_save is not None else None
+        self._streams = [self._content] + ([self.metadata] if self.metadata is not None else [])
+        self._thread = threading.Thread(target=self._run, name="StickyNotesWriter", daemon=True)
+        self._thread.start()
+
+    @property
+    def saved_revision(self):
+        return self._content.saved_revision
+
+    @property
+    def error(self):
+        return self._content.error
+
+    def submit(self, revision, document):
+        return self._content.submit(revision, document)
+
+    def wait(self, revision, timeout=None):
+        return self._content.wait(revision, timeout)
 
     def _run(self):
         while True:
             with self._cv:
-                self._cv.wait_for(lambda: self._pending is not None or self._closed)
-                if self._pending is None:
+                self._cv.wait_for(lambda: self._ready or self._closed)
+                if not self._ready:
                     return
-                revision, snapshot = self._pending
-                self._pending = None
-                self._inflight = revision
+                stream = self._ready.pop(0)
+                revision, snapshot = stream.pending
+                stream.pending = None
+                stream.inflight = revision
             try:
-                self._save(snapshot)
+                stream.save(snapshot)
             except Exception as exc:
                 with self._cv:
-                    self._inflight = None
-                    self.error = (revision, exc)
+                    stream.inflight = None
+                    stream.error = (revision, exc)
                     self._cv.notify_all()
             else:
                 with self._cv:
-                    self._inflight = None
-                    self.saved_revision = revision
-                    self.error = None
+                    stream.inflight = None
+                    stream.saved_revision = revision
+                    stream.error = None
                     self._cv.notify_all()
-
-    def wait(self, revision, timeout=None):
-        with self._cv:
-            def settled():
-                if self.saved_revision >= revision:
-                    return True
-                eligible = ((self._pending is not None and self._pending[0] >= revision)
-                            or (self._inflight is not None and self._inflight >= revision))
-                return not eligible and (self._closed or
-                    (self.error is not None and self.error[0] >= revision))
-            self._cv.wait_for(settled, timeout)
-            return self.saved_revision >= revision
 
     def close(self, timeout=5):
         with self._cv:
             self._closed = True
             self._cv.notify_all()
         self._thread.join(timeout)
-        return not self._thread.is_alive() and self.saved_revision >= self._submitted
+        return not self._thread.is_alive() and all(
+            s.saved_revision >= s.submitted for s in self._streams)
