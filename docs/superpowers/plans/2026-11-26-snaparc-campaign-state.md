@@ -565,3 +565,8 @@ PID83720 clean pre-ledger HEAD/product d1a23dba8c4d1c510ffb8be779374d75dabca5cb,
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn24_cdpa-20261126-110513-584fc0c0.md` SHA256 2A3537CF17DE772BFE18D88DF6153ECAD1CF2D194F1A550E8E4E7B11763478F8
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn13_cdpa-20261126-110513-584fc0c0.md` SHA256 2985D23935694FF2A8EC38CF8020D5DF1FA0C5EA280442DF3EBDD211233841F9
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-review_turn4_cdpa-20261126-110513-584fc0c0.md` SHA256 C4AEB8602F2A88226D6EF3277EE906875F98B4A0B806F168D7D6152A77B11190
+
+## TEST14 / DEV26 checkpoint
+TEST14 14 passing cases, single native withdrawn-Tk fixture debounce dispatch 3.000s and save return 3.015s. N06 bounded PASS; N08 FAIL nested mutate/edit silently overwrites accepted inner edit. DEV26 admitted; prior sole writer/AUDIT inherited. Regression-first mutation transaction correction. No live data.
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn14_cdpa-20261126-110513-584fc0c0.md SHA256 B609F73DC76714A785E12754DF6C833D57D73E772AC0242EA6316B19E9026F4E
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn25_cdpa-20261126-110513-584fc0c0.md SHA256 D22724AA8F1C7887373DC98ACC1CBB85B101C3E3E1D1A19085722948D551C281
