@@ -43,6 +43,9 @@ class CornerBridge:
         self._stop_failed = False
         self._epoch = 0
         self._last_warning = ()
+        self._warning_attempt_state = None
+        self._warning_attempts = 0
+        self._warning_inflight = None
         self._topology_warnings = ()
         self._warning_generation = None
         self._warning_batch = 0
@@ -60,6 +63,9 @@ class CornerBridge:
         self._epoch += 1
         self._running = True
         self._last_warning = ()
+        self._warning_attempt_state = None
+        self._warning_attempts = 0
+        self._warning_inflight = None
         self._topology_warnings = ()
         self._warning_generation = None
         try:
@@ -158,20 +164,45 @@ class CornerBridge:
         self._topology_warnings = warnings
         self._warning_generation = event.generation
 
-    def _publish_warnings(self):
-        if not self._running or self._warning_batch or self.diagnostic is None:
-            return
+    def _effective_warnings(self):
         generation, _, valid = self.monitor.cursor()
         if self._warning_generation != generation:
-            return
+            return None
         warnings = self._topology_warnings
         if valid and any(s.topology_failed_generation == generation
                          for s in self._subscriptions.values()):
             warnings += ("Window placement failed. Check Windows display settings.",)
-        warnings = tuple(dict.fromkeys(warnings))
-        if warnings != self._last_warning:
+        return tuple(dict.fromkeys(warnings))
+
+    def _publish_warnings(self):
+        if not self._running or self._warning_batch or self.diagnostic is None:
+            return
+        warnings = self._effective_warnings()
+        if warnings is None:
+            return
+        if warnings != self._warning_attempt_state:
+            self._warning_attempt_state = warnings
+            self._warning_attempts = 0
+        if (self._warning_inflight is not None or warnings == self._last_warning
+                or self._warning_attempts >= 2):
+            return
+        epoch = self._epoch
+        token = object()
+        self._warning_inflight = token
+        self._warning_attempts += 1
+        delivered = self._invoke(self.diagnostic, warnings)
+        if self._warning_inflight is not token:
+            return
+        self._warning_inflight = None
+        if not self._running or epoch != self._epoch:
+            return
+        current = self._effective_warnings()
+        # The actual delivered surface may need to be replaced even if the
+        # callback synchronously changed the subscriptions or topology.
+        if delivered:
             self._last_warning = warnings
-            self._invoke(self.diagnostic, warnings)
+        if current is not None and current != warnings:
+            self._publish_warnings()
 
     def _dispatch(self, event, epoch):
         if not self._current(event, epoch, require_valid=event.kind != "error"):
@@ -229,6 +260,7 @@ class CornerBridge:
         self._running = False
         self._epoch += 1
         self._subscriptions.clear()
+        self._warning_inflight = None
         job, self._job = self._job, None
         if job is not None:
             try:

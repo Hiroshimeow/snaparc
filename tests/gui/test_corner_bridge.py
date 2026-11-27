@@ -435,3 +435,44 @@ def test_diagnostic_failure_retries_on_legitimate_dispatch():
     assert len(seen) == 2
     bridge.unregister("w")
     assert seen[-1] == ()
+
+def test_diagnostic_persistent_failure_budget_and_rearm():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    seen = []
+    def notify(warnings):
+        seen.append(warnings)
+        raise OSError("surface unavailable")
+    bridge = CornerBridge(Root(), monitor, diagnostic=notify)
+    bridge._running = True
+    top = monitor._reset(build_topology([Display((0,0,800,600),(0,0,800,560))]), "topology")
+    monitor.drain()
+    def fail(event):
+        raise OSError("placement")
+    bridge.register("w", lambda e: None, topology=fail)
+    event = Transition(top.generation, "topology", 1, 0, top)
+    for _ in range(5):
+        bridge._dispatch(event, bridge._epoch)
+    assert len(seen) == 2
+    bridge.unregister("w")
+    bridge.register("new", lambda e: None, topology=fail)
+    assert len(seen) == 3
+
+
+def test_diagnostic_reentrant_recovery():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    seen = []
+    def notify(warnings):
+        seen.append(warnings)
+        if warnings:
+            bridge.unregister("w")
+    bridge = CornerBridge(Root(), monitor, diagnostic=notify)
+    bridge._running = True
+    monitor._reset(build_topology([Display((0,0,800,600),(0,0,800,560))]), "topology")
+    monitor.drain()
+    def fail(event):
+        raise OSError("placement")
+    bridge.register("w", lambda e: None, topology=fail)
+    assert len(seen) == 2 and seen[0] and seen[1] == ()
+    assert bridge._last_warning == ()
