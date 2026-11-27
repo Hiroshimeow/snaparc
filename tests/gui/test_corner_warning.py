@@ -172,3 +172,35 @@ def test_warning_shutdown_failure_preserves_startup_error(close_failures, capsys
         "cleanup", "root.quit", "root.destroy"]
     if close_failures == 2:
         assert "injected native destruction failure" in capsys.readouterr().out
+
+def test_warning_retains_primary_on_destroy_failure(monkeypatch):
+    import tkinter as tk
+    from src.gui.corner_warning import CornerWarningSurface
+    root = tk.Tk()
+    root.withdraw()
+    surface = CornerWarningSurface(root)
+    try:
+        surface.publish(("old warning",))
+        old = surface.window
+        destroy = old.destroy
+        def fail():
+            raise tk.TclError("injected destroy failure")
+        monkeypatch.setattr(old, "destroy", fail)
+        def primary(warnings):
+            raise OSError("primary delivery failed")
+        monkeypatch.setattr(surface, "_primary", primary)
+        with pytest.raises(tk.TclError):
+            surface.publish(("new warning",))
+        assert surface.window is old and old.winfo_exists()
+        monkeypatch.setattr(old, "destroy", destroy)
+        surface.publish(("new warning",))
+        assert not old.winfo_exists()
+        assert surface._fallback.hwnd
+        surface.close()
+    finally:
+        if 'old' in locals():
+            monkeypatch.setattr(old, 'destroy', destroy)
+        try:
+            surface.close()
+        finally:
+            root.destroy()

@@ -27,10 +27,13 @@ class CornerWarningSurface:
             return False
 
     def _discard(self):
-        window, self.window = self.window, None
-        self.label = None
+        window = self.window
         if self._exists(window):
             window.destroy()
+            if self._exists(window):
+                raise RuntimeError("Warning window destruction incomplete")
+        self.window = None
+        self.label = None
 
     def close(self):
         self._assert_owner()
@@ -71,6 +74,7 @@ class CornerWarningSurface:
             return
         if self.window is None:
             window = tk.Toplevel(self.root)
+            self.window = window
             try:
                 window.withdraw()
                 window.title("SnapArc display warning")
@@ -79,7 +83,7 @@ class CornerWarningSurface:
                 label.pack(fill="both", expand=True)
                 window.protocol("WM_DELETE_WINDOW", window.withdraw)
             except Exception:
-                window.destroy()
+                self._discard()
                 raise
             self.window, self.label = window, label
         self.label.configure(text="\n".join(warnings) +
