@@ -298,3 +298,45 @@ def test_topology_replay_reentrant_stop():
         bridge.stop()
     bridge.register("outer", lambda e: None, topology=replay)
     assert len(seen) == 1 and not bridge._subscriptions and not bridge._running
+
+def test_topology_retry_and_success_watermark():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    bridge = CornerBridge(Root(), monitor)
+    bridge._running = True
+    layout = build_topology([Display((0,0,800,600),(0,0,800,560))])
+    top = monitor._reset(layout, "topology")
+    monitor.drain()
+    attempts = []
+    def callback(event):
+        assert bridge._subscriptions["w"].topology_generation is None
+        attempts.append(event.generation)
+        if len(attempts) == 1:
+            raise OSError("transient placement")
+    bridge.register("w", lambda e: pytest.fail("synthetic entry"), topology=callback)
+    assert attempts == [top.generation, top.generation]
+    assert bridge._subscriptions["w"].topology_generation == top.generation
+    bridge._dispatch(Transition(top.generation, "topology", 1, 0, top), bridge._epoch)
+    assert len(attempts) == 2
+
+
+def test_topology_persistent_failure_bounded():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    bridge = CornerBridge(Root(), monitor)
+    bridge._running = True
+    layout = build_topology([Display((0,0,800,600),(0,0,800,560))])
+    top = monitor._reset(layout, "topology")
+    monitor.drain()
+    attempts = []
+    def callback(event):
+        attempts.append(event.generation)
+        raise OSError("persistent placement")
+    bridge.register("w", lambda e: pytest.fail("synthetic entry"), topology=callback)
+    bridge._dispatch(Transition(top.generation, "topology", 1, 0, top), bridge._epoch)
+    assert attempts == [top.generation, top.generation]
+    assert bridge._subscriptions["w"].topology_generation is None
+    newer = monitor._reset(layout, "topology")
+    for event in monitor.drain():
+        bridge._dispatch(event, bridge._epoch)
+    assert attempts == [top.generation]*2 + [newer.generation]*2

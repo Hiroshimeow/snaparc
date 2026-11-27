@@ -19,6 +19,7 @@ class Subscription:
     kind: str
     topology: Callable[[Transition], None] | None
     topology_generation: int | None = None
+    topology_attempted_generation: int | None = None
 
 
 class CornerBridge:
@@ -95,29 +96,43 @@ class CornerBridge:
     def _invoke(self, callback, event):
         try:
             callback(event)
+            return True
         except Exception:
             log.exception("Corner bridge callback failed")
+            return False
 
-    def _deliver_topology(self, key, sub, event, epoch):
-        if (sub.topology is None or sub.topology_generation == event.generation
-                or self._subscriptions.get(key) is not sub
-                or not self._current(event, epoch)):
-            return
+    def _live_current(self, key, sub, event, epoch):
+        if self._subscriptions.get(key) is not sub or not self._current(event, epoch):
+            return False
         try:
             alive = sub.alive()
         except Exception:
             log.exception("Corner subscriber liveness check failed")
-            return
+            return False
         if self._subscriptions.get(key) is not sub:
-            return
+            return False
         if not alive:
             self._subscriptions.pop(key, None)
+            return False
+        return self._current(event, epoch)
+
+    def _deliver_topology(self, key, sub, event, epoch):
+        if (sub.topology is None or sub.topology_attempted_generation == event.generation
+                or not self._live_current(key, sub, event, epoch)):
             return
-        if not self._current(event, epoch):
-            return
-        # Mark before callback: reentrant drains cannot replay this generation.
-        sub.topology_generation = event.generation
-        self._invoke(sub.topology, event)
+        # Prevent reentrant delivery without claiming success prematurely.
+        sub.topology_attempted_generation = event.generation
+        for _ in range(2):
+            if not self._live_current(key, sub, event, epoch):
+                return
+            success = self._invoke(sub.topology, event)
+            if not self._live_current(key, sub, event, epoch):
+                return
+            if success:
+                sub.topology_generation = event.generation
+                return
+        if self.diagnostic is not None:
+            self._invoke(self.diagnostic, ("Window placement failed. Check Windows display settings.",))
 
     def _dispatch(self, event, epoch):
         control = event.kind in ("topology", "resync")
