@@ -70,19 +70,21 @@ def test_warning_partial_construction_retry(monkeypatch):
         def fail(*args, **kwargs):
             raise RuntimeError("injected label construction failure")
         monkeypatch.setattr(tk, "Label", fail)
-        fallback = surface._fallback.publish
-        monkeypatch.setattr(surface._fallback, "publish", fail)
+        monkeypatch.setitem(surface._fallback.__dict__, "publish", fail)
         with pytest.raises(RuntimeError, match="injected"):
             surface.publish(("Synthetic warning",))
         assert surface.window is None and surface.label is None
         assert not root.winfo_children()
         monkeypatch.setattr(tk, "Label", original)
-        monkeypatch.setattr(surface._fallback, "publish", fallback)
+        monkeypatch.delitem(surface._fallback.__dict__, "publish")
         surface.publish(("Synthetic warning",))
         assert surface.window.winfo_exists()
         surface.close()
     finally:
+        monkeypatch.undo()
         root.destroy()
+        if "surface" in locals():
+            assert "publish" not in surface._fallback.__dict__
 
 def test_warning_native_fallback_recovery_and_close(monkeypatch):
     import ctypes
@@ -184,25 +186,27 @@ def test_warning_retains_primary_on_destroy_failure(monkeypatch):
     try:
         surface.publish(("old warning",))
         old = surface.window
-        destroy = old.destroy
         def fail():
             raise tk.TclError("injected destroy failure")
-        monkeypatch.setattr(old, "destroy", fail)
+        monkeypatch.setitem(old.__dict__, "destroy", fail)
         def primary(warnings):
             raise OSError("primary delivery failed")
-        monkeypatch.setattr(surface, "_primary", primary)
+        monkeypatch.setitem(surface.__dict__, "_primary", primary)
         with pytest.raises(tk.TclError):
             surface.publish(("new warning",))
         assert surface.window is old and old.winfo_exists()
-        monkeypatch.setattr(old, "destroy", destroy)
+        monkeypatch.delitem(old.__dict__, "destroy")
         surface.publish(("new warning",))
         assert not old.winfo_exists()
         assert surface._fallback.hwnd
         surface.close()
     finally:
-        if 'old' in locals():
-            monkeypatch.setattr(old, 'destroy', destroy)
+        # Restore absent instance entries before native teardown.
+        monkeypatch.undo()
         try:
             surface.close()
         finally:
             root.destroy()
+            if "old" in locals():
+                assert "destroy" not in old.__dict__
+            assert "_primary" not in surface.__dict__

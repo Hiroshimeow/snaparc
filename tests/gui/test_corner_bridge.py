@@ -217,8 +217,15 @@ def real_corner_window(monkeypatch):
     try:
         yield window, bridge
     finally:
-        bridge.stop()
+        # The fixture owns this backlink; stop successfully before detaching it.
+        monkeypatch.undo()
+        assert bridge.stop()
+        assert root.__dict__.get("_corner_bridge") is bridge
+        del root._corner_bridge
         root.destroy()
+        assert "_corner_bridge" not in root.__dict__
+        assert "destroy" not in window.win.__dict__
+        assert "register" not in bridge.__dict__
 
 
 def test_external_destroy_without_transition(real_corner_window):
@@ -238,7 +245,7 @@ def test_partial_registration_failure_rollback(real_corner_window, monkeypatch):
     def partial(*args, **kwargs):
         register(*args, **kwargs)
         raise RuntimeError("partial registration")
-    monkeypatch.setattr(bridge, "register", partial)
+    monkeypatch.setitem(bridge.__dict__, "register", partial)
     with pytest.raises(RuntimeError, match="partial registration"):
         window._subscribe_corner()
     window._rollback_initialization()
@@ -250,10 +257,10 @@ def test_retained_rollback_has_subscription(real_corner_window, monkeypatch):
     destroy = window.win.destroy
     def fail():
         raise RuntimeError("before destroy")
-    monkeypatch.setattr(window.win, "destroy", fail)
+    monkeypatch.setitem(window.win.__dict__, "destroy", fail)
     window._rollback_initialization()
     assert window in bridge._subscriptions
-    monkeypatch.setattr(window.win, "destroy", destroy)
+    monkeypatch.delitem(window.win.__dict__, "destroy")
     destroy()
     assert window not in bridge._subscriptions
 

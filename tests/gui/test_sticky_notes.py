@@ -61,20 +61,22 @@ def test_close_retains_window_until_destroyed(tmp_path, monkeypatch):
         cb, kw = next(iter(subs.values()))
         def fail():
             raise tk.TclError("injected destroy failure")
-        monkeypatch.setattr(note.window, "destroy", fail)
+        monkeypatch.setitem(note.window.__dict__, "destroy", fail)
         assert not note.close()
         assert c.closed and not note.closed and note.window.winfo_exists()
         assert not kw["alive"]()
         cb(None)
         assert not note.close()
-        monkeypatch.setattr(note.window, "destroy", original)
+        monkeypatch.setitem(note.window.__dict__, "destroy", original)
         assert note.close()
         assert not note.window.winfo_exists() and not subs
         assert note.close()
     finally:
-        monkeypatch.setattr(note.window, "destroy", original)
+        # Restore inherited methods as absent instance entries, before owner teardown.
+        monkeypatch.undo()
         writer.close()
         root.destroy()
+        assert "destroy" not in vars(note.window)
 
 import pytest
 
@@ -107,7 +109,7 @@ def test_close_edit_admission(tmp_path, monkeypatch, failure):
         elif failure == "unregister":
             bridge.unregister = fail
         elif failure == "disable":
-            monkeypatch.setattr(note.editor, "configure", fail)
+            monkeypatch.setitem(note.editor.__dict__, "configure", fail)
         assert not note.close()
         if failure in ("save", "disable"):
             assert not c.closed and note.alive()
@@ -122,11 +124,14 @@ def test_close_edit_admission(tmp_path, monkeypatch, failure):
             assert note.editor.get("1.0", "end-1c") == "saved"
         writer._content.save = store.save
         monkeypatch.setattr(writer, "close", original_close)
-        monkeypatch.setattr(note.editor, "configure", original_configure)
+        monkeypatch.setitem(note.editor.__dict__, "configure", original_configure)
         bridge.unregister = original_unregister
         assert note.close()
         assert not note.window.winfo_exists() and not subs
         assert store.load()["draft"]["text"] == ("saved extra" if failure in ("save", "disable") else "saved")
     finally:
+        # Undo injected instance methods before closing the writer and Tk owner.
+        monkeypatch.undo()
         writer.close()
         root.destroy()
+        assert "configure" not in vars(note.editor)
