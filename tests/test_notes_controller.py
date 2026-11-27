@@ -93,3 +93,49 @@ def test_slow_save_and_close_timeout(tmp_path):
     finally:
         release.set()
         writer.close()
+
+import pytest
+
+@pytest.mark.parametrize("operation", ["edit", "mutate", "flush", "close"])
+def test_mutation_reentry_is_transactional(tmp_path, operation):
+    store = NotesStore(tmp_path)
+    writer = NotesWriter(store.save)
+    clock = Clock()
+    c = NotesController(store.load(), writer, clock.schedule, clock.cancel, lambda: clock.now / 1000)
+    try:
+        c.edit("existing")
+        before = c.document
+        jobs = dict(clock.jobs)
+        def change(doc):
+            doc["draft"]["title"] = "outer"
+            actions = {"edit": lambda: c.edit("inner"),
+                       "mutate": lambda: c.mutate(lambda d: None),
+                       "flush": lambda: c.flush(1),
+                       "close": lambda: c.close(1)}
+            actions[operation]()
+        with pytest.raises(RuntimeError, match="mutation"):
+            c.mutate(change)
+        assert c.document == before and c.revision == 1
+        assert clock.jobs == jobs and not c.closed
+        assert c.edit("next")
+        assert c.flush(2)
+        assert store.load()["draft"]["text"] == "next"
+    finally:
+        writer.close()
+
+def test_mutation_guard_releases_after_exception(tmp_path):
+    store = NotesStore(tmp_path)
+    writer = NotesWriter(store.save)
+    clock = Clock()
+    c = NotesController(store.load(), writer, clock.schedule, clock.cancel, lambda: clock.now / 1000)
+    try:
+        def fail(doc):
+            doc["draft"]["text"] = "discarded"
+            raise ValueError("injected")
+        with pytest.raises(ValueError):
+            c.mutate(fail)
+        assert c.revision == 0 and not clock.jobs
+        assert c.edit("accepted")
+        assert c.close(2)
+    finally:
+        writer.close()

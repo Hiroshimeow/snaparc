@@ -1,4 +1,4 @@
-﻿"""Owner-thread note mutations and single-shot persistence scheduling."""
+"""Owner-thread note mutations and single-shot persistence scheduling."""
 import copy
 import threading
 from src.core.notes_store import validate
@@ -17,6 +17,7 @@ class NotesController:
         self._timer = None
         self._token = 0
         self.closed = False
+        self._mutating = False
         self.last_dispatch = None
 
     def _assert_owner(self):
@@ -37,8 +38,20 @@ class NotesController:
         if timer is not None:
             self.cancel(timer)
 
+    def _assert_not_mutating(self):
+        if self._mutating:
+            raise RuntimeError("Reentrant operation during Notes mutation")
+
     def mutate(self, change):
         self._assert_owner()
+        self._assert_not_mutating()
+        self._mutating = True
+        try:
+            return self._mutate(change)
+        finally:
+            self._mutating = False
+
+    def _mutate(self, change):
         if self.closed:
             raise RuntimeError("Notes controller closed")
         candidate = self.document
@@ -75,6 +88,7 @@ class NotesController:
 
     def flush(self, timeout=5):
         self._assert_owner()
+        self._assert_not_mutating()
         if self.closed:
             return not self.dirty
         self._cancel()
@@ -83,6 +97,7 @@ class NotesController:
 
     def close(self, timeout=5):
         self._assert_owner()
+        self._assert_not_mutating()
         if self.closed:
             return self.writer.close(timeout)
         if not self.flush(timeout):
