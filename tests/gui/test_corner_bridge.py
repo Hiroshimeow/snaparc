@@ -411,3 +411,27 @@ def test_placement_diagnostic_persistent_new_generation():
     for event in monitor.drain():
         bridge._dispatch(event, bridge._epoch)
     assert len(warnings) == 2 and warnings[-1] == ()
+
+def test_diagnostic_failure_retries_on_legitimate_dispatch():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    seen = []
+    def notify(warnings):
+        seen.append(warnings)
+        if len(seen) == 1:
+            raise OSError("surface unavailable")
+    bridge = CornerBridge(Root(), monitor, diagnostic=notify)
+    bridge._running = True
+    top = monitor._reset(build_topology([Display((0,0,800,600),(0,0,800,560))]), "topology")
+    monitor.drain()
+    def fail(event):
+        raise OSError("placement")
+    bridge.register("w", lambda e: pytest.fail("synthetic entry"), topology=fail)
+    assert len(seen) == 1
+    event = Transition(top.generation, "topology", 1, 0, top)
+    bridge._dispatch(event, bridge._epoch)
+    assert len(seen) == 2 and seen[0] == seen[1]
+    bridge._dispatch(event, bridge._epoch)
+    assert len(seen) == 2
+    bridge.unregister("w")
+    assert seen[-1] == ()
