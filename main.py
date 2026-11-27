@@ -1507,7 +1507,14 @@ class ScreenshotApp:
             print("Corner monitor stop timed out; dispatch disabled.")
         warning = getattr(self, "_corner_warning", None)
         if warning is not None:
-            warning.close()
+            for attempt in range(2):
+                try:
+                    warning.close()
+                    break
+                except Exception as exc:
+                    print(f"Corner warning cleanup attempt {attempt + 1} failed: {exc}")
+            else:
+                print("Corner warning cleanup unresolved; continuing application teardown.")
         self.animator.stop_animation()
         self.input_handler.stop_mouse_listener()
         self.hotkey_manager.stop()

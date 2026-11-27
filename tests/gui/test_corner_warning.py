@@ -129,3 +129,46 @@ def test_warning_native_fallback_recovery_and_close(monkeypatch):
     finally:
         surface.close()
         root.destroy()
+
+@pytest.mark.parametrize("close_failures", [0, 1, 2])
+def test_warning_shutdown_failure_preserves_startup_error(close_failures, capsys):
+    # Execute actual application methods with no live config or provider.
+    tree = ast.parse(Path("main.py").read_text(encoding="utf-8"))
+    app = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+               and n.name == "ScreenshotApp")
+    methods = [n for n in app.body if isinstance(n, ast.FunctionDef)
+               and n.name in ("run", "on_exit")]
+    ns = {"sys": SimpleNamespace(argv=["test"]), "FLOAT_WINDOW_LIST": []}
+    exec(compile(ast.Module(body=methods, type_ignores=[]), "main.py", "exec"), ns)
+    calls = []
+    def record(name):
+        return lambda *args: calls.append(name)
+    def start():
+        calls.append("bridge.start")
+        raise RuntimeError("original startup error")
+    def stop():
+        calls.append("bridge.stop")
+        return True
+    def close():
+        calls.append("warning.close")
+        if calls.count("warning.close") <= close_failures:
+            raise OSError("injected native destruction failure")
+    root = SimpleNamespace(_corner_bridge=SimpleNamespace(start=start, stop=stop),
+                           quit=record("root.quit"), destroy=record("root.destroy"))
+    state = SimpleNamespace(root=root, _corner_warning=SimpleNamespace(close=close),
+        animator=SimpleNamespace(stop_animation=record("animator")),
+        input_handler=SimpleNamespace(stop_mouse_listener=record("mouse")),
+        hotkey_manager=SimpleNamespace(stop=record("hotkey")),
+        _capture_stop=SimpleNamespace(set=record("capture.stop")),
+        _capture_queue=SimpleNamespace(put=record("capture.queue")),
+        _capture_worker=None, _cleanup_temp_files=record("cleanup"),
+        screenshot_chat_module=None, icon=None, restart_requested=False)
+    state.on_exit = lambda *args: ns["on_exit"](state, *args)
+    with pytest.raises(RuntimeError, match="original startup error"):
+        ns["run"](state)
+    expected_attempts = 1 if close_failures == 0 else 2
+    assert calls == ["bridge.start", "bridge.stop"] + ["warning.close"]*expected_attempts + [
+        "animator", "mouse", "hotkey", "capture.stop", "capture.queue",
+        "cleanup", "root.quit", "root.destroy"]
+    if close_failures == 2:
+        assert "injected native destruction failure" in capsys.readouterr().out
