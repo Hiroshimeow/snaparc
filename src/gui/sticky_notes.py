@@ -1,4 +1,4 @@
-﻿"""Independent root-owned Sticky Notes surface."""
+"""Independent root-owned Sticky Notes surface."""
 import ctypes
 from ctypes import wintypes
 import tkinter as tk
@@ -30,6 +30,8 @@ class StickyNotes:
         self.bridge = bridge
         self.focus = focus if focus is not None else NativeFocus()
         self.closed = False
+        self._closing = False
+        self._unregistered = False
         self.window = tk.Toplevel(root)
         self.window.withdraw()
         try:
@@ -54,7 +56,7 @@ class StickyNotes:
             raise
 
     def alive(self):
-        return not self.closed and bool(self.window.winfo_exists())
+        return not self.closed and not self._closing and bool(self.window.winfo_exists())
 
     def _active(self):
         doc = self.controller.document
@@ -106,24 +108,47 @@ class StickyNotes:
         return True
 
     def pin(self):
+        if not self.alive():
+            return
         try:
             self._sync()
             self.controller.pin(self._active()["id"])
         except Exception as exc:
             self.status.set(str(exc))
 
+    def _shutdown_error(self, exc):
+        try:
+            self.status.set(str(exc))
+        except Exception:
+            pass
+        return False
+
     def close(self):
         if self.closed:
             return True
+        if not self._closing:
+            try:
+                if not self.controller.closed:
+                    self._sync()
+                if not self.controller.close():
+                    if self.controller.closed:
+                        self._closing = True
+                    raise RuntimeError("Notes shutdown incomplete; retry")
+            except Exception as exc:
+                return self._shutdown_error(exc)
+            self._closing = True
         try:
-            if not self.controller.closed:
-                self._sync()
             if not self.controller.close():
-                raise RuntimeError("Notes shutdown incomplete; retry")
+                raise RuntimeError("Notes writer shutdown incomplete; retry")
+            if not self._unregistered:
+                self.bridge.unregister(self)
+                self._unregistered = True
+            if self.window.winfo_exists():
+                self.editor.configure(state="disabled") if self.editor.winfo_exists() else None
+                self.window.destroy()
+            if self.window.winfo_exists():
+                raise RuntimeError("Notes window destruction incomplete; retry")
         except Exception as exc:
-            self.status.set(str(exc))
-            return False
+            return self._shutdown_error(exc)
         self.closed = True
-        self.bridge.unregister(self)
-        self.window.destroy()
         return True
