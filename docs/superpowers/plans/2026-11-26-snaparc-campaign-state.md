@@ -594,3 +594,8 @@ PID55796 clean product HEAD 468a1075a63edba7bd76f327a575dcccb76c356f, main uncha
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn29_cdpa-20261126-110513-584fc0c0.md` SHA256 491CF2A5F20FBBFC88D7436791D20D4CEB7A57653ED53AEE5697D4E6860E5CFB
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn18_cdpa-20261126-110513-584fc0c0.md` SHA256 DCF8E9E7DECD169D955EA8DAADEEDF834BFCAEEB946BE7FF20150B4CC2AFB606
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-review_turn8_cdpa-20261126-110513-584fc0c0.md` SHA256 C15F07A72C260AA32237355548C44E7F152AF87DAAB86730700D00EEF29B38EA
+
+## TEST19 / DEV31 checkpoint
+TEST19 38 passing cases, bounded native visibility/save failure retention PASS, nonnull foreground unavailable. Exceptional destruction FAIL: close falsely acknowledges live orphan after Tk destroy raises. DEV31 admitted; prior sole writer/AUDIT inherited. Regression-first teardown ownership correction; no live data.
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn19_cdpa-20261126-110513-584fc0c0.md SHA256 B507556A44AF774AF2E1EC5E974E0D28D0625FADE7317D5F4ACC82D3F7E87457
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn30_cdpa-20261126-110513-584fc0c0.md SHA256 1ACBB1E0D6493CE22C37573EBE5F295ADAE56D5B0854310E38ED6BC49F303D12
