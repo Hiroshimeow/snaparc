@@ -21,6 +21,7 @@ from src.gui.FloatingWindow import FLOAT_WINDOW_LIST, show_floating_window
 from src.gui.corner_bridge import CornerBridge
 from src.gui.corner_warning import CornerWarningSurface
 from src.gui.notes_owner import NotesOwner
+from src.gui.native_notes_recovery import NativeNotesRecovery
 try:
     from src.gui.custom_prompt_dialog import show_custom_prompt_dialog
 except ImportError:
@@ -1482,29 +1483,79 @@ class ScreenshotApp:
 
     def run(self):
         print("Starting SnapArc (v0.0.1)...")
+        failure = None
         try:
             if any(arg in sys.argv[1:] for arg in ("--open-chat", "--open-lanbot")):
                 self.root.after(350, lambda: self._open_screenshot_chat({"mode": "show"}))
-            self._sticky_notes = NotesOwner.attach(self.root, self.root._corner_bridge,
-                os.path.join(BASE_DIR, 'data', 'sticky_notes'))
+            self._sticky_notes = NotesOwner.attach(
+                self.root, self.root._corner_bridge, os.path.join(BASE_DIR, 'data', 'sticky_notes'))
             if not self.root._corner_bridge.start():
                 raise RuntimeError("Corner monitor startup failed")
             self.icon.run_detached()
             self.root.mainloop()
         except KeyboardInterrupt:
             print("Exiting via KeyboardInterrupt.")
+        except BaseException as exc:
+            failure = (exc, exc.__traceback__)
         finally:
-            while self.on_exit(None, None) is False:
-                self._sticky_notes.show_recovery(lambda: self._request_notes_exit(False))
+            try:
+                if self.on_exit(None, None) is False:
+                    self._wait_for_notes_exit()
+                    if self.on_exit(None, None) is False:
+                        raise RuntimeError("Notes recovery ended without a verified close")
+            except BaseException as recovery_error:
+                if failure is not None:
+                    original, traceback = failure
+                    raise original.with_traceback(traceback) from recovery_error
+                raise
+        if failure is not None:
+            original, traceback = failure
+            raise original.with_traceback(traceback)
+        return "restart" if self.restart_requested else "exit"
+
+    def _wait_for_notes_exit(self):
+        try:
+            notes = self._sticky_notes
+            while not getattr(self, "_exit_authorized", False):
+                notes.show_recovery(lambda: self._request_notes_exit(False))
+                window = notes.recovery
+                if window is None or not window.winfo_exists():
+                    raise RuntimeError("Notes recovery window is unavailable")
                 try:
-                    self.root.mainloop()
+                    # Wait for an owned-window event; only Retry calls close again.
+                    self.root.wait_window(window)
                 except KeyboardInterrupt:
                     continue
-                except Exception as recovery_error:
-                    print(f"Notes recovery event loop failed: {recovery_error}")
-                    # Keep the original startup exception as context; do not tear down.
-                    raise
-        return "restart" if self.restart_requested else "exit"
+                if window.winfo_exists():
+                    raise RuntimeError("Notes recovery wait returned while its window is still live")
+        except BaseException as recovery_error:
+            try:
+                native = NativeNotesRecovery()
+                # Keep partial native controls and their callback owned on failure.
+                self._notes_native_recovery = native
+                if (native.wait(self._retry_native_notes_close,
+                                detail=str(recovery_error)) is not True
+                        or native.closed is not True
+                        or native.notes_close_verified is not True):
+                    raise RuntimeError("Native Notes recovery did not verify safe closure")
+            except BaseException as native_error:
+                raise recovery_error.with_traceback(recovery_error.__traceback__) from native_error
+            # A failed Tcl pump does not need root.quit. Native controls have
+            # verified both Notes closure and their own destruction before this.
+            self._exit_authorized = True
+            self.restart_requested = False
+            self._notes_native_recovery = None
+
+    def _retry_native_notes_close(self):
+        if getattr(self, "_exit_pending", False):
+            return False
+        self._exit_pending = True
+        try:
+            # This is only called outside the native DispatchMessage callback,
+            # after a Retry event. It grants no application-exit authority itself.
+            return self._close_notes() is True
+        finally:
+            self._exit_pending = False
 
     def _close_notes(self):
         notes = getattr(self, "_sticky_notes", None)
@@ -1584,9 +1635,12 @@ class ScreenshotApp:
         if self.root:
             try:
                 self.root.quit()
+            finally:
+                # A failed event-loop quit must not skip owned root destruction.
                 self.root.destroy()
-            except Exception:
-                pass
+                remaining = self.root.tk.call("info", "commands", self.root._w)
+                if remaining not in ("", ()):
+                    raise RuntimeError("Root destruction is not verified")
         print("Application exited.")
         return True
 

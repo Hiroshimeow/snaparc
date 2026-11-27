@@ -2,6 +2,16 @@
 from types import SimpleNamespace
 from src.gui.notes_owner import NotesOwner
 
+def _destroy_owned_root(root):
+    # The fixture owns this root permanently; release its registry only after
+    # the attached Notes resource group confirms a safe close.
+    owner = getattr(root, "_notes_owner", None)
+    if owner is not None:
+        assert owner.close()
+        assert root._notes_owner is owner
+        del root._notes_owner
+    root.destroy()
+
 def test_root_singleton(tmp_path):
     root=tk.Tk()
     root.withdraw()
@@ -20,7 +30,7 @@ def test_root_singleton(tmp_path):
         from src.core.notes_store import NotesStore
         assert NotesStore(tmp_path).load()["draft"]["text"]=="isolated"
     finally:
-        root.destroy()
+        _destroy_owned_root(root)
 
 def test_corrupt_blocks_writer(tmp_path):
     root=tk.Tk()
@@ -35,7 +45,7 @@ def test_corrupt_blocks_writer(tmp_path):
         assert path.read_bytes()==b"broken"
         assert owner.close()
     finally:
-        root.destroy()
+        _destroy_owned_root(root)
 
 def test_recovery_control_retry(tmp_path):
     root=tk.Tk()
@@ -52,5 +62,4 @@ def test_recovery_control_retry(tmp_path):
         assert owner.close()
         assert owner.recovery is None
     finally:
-        owner.close()
-        root.destroy()
+        _destroy_owned_root(root)

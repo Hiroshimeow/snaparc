@@ -68,15 +68,33 @@ class NotesOwner:
             (self.failure or "Save or shutdown incomplete.") +
             "\nOriginal files retained. Retry Exit/Restart; if recovery is required, inspect Notes storage before restarting.")
 
+    def _close_recovery(self):
+        window = self.recovery
+        if window is None:
+            return
+        if window.winfo_exists():
+            window.destroy()
+            if window.winfo_exists():
+                raise RuntimeError("Notes recovery window still exists")
+        self.recovery = None
+        self.retry_button = None
+
     def show_recovery(self, retry):
+        if self.recovery is not None and (
+                not self.recovery.winfo_exists() or self.retry_button is None
+                or not self.retry_button.winfo_exists()):
+            # Keep partial controls owned until their destruction is verified.
+            self._close_recovery()
         if self.recovery is None:
             self.recovery = tk.Toplevel(self.root)
             self.recovery.title("Sticky Notes recovery")
             tk.Label(self.recovery, text="Notes could not close safely. Your data is retained. Retry saving and closing.",
                      wraplength=420, padx=16, pady=16).pack()
-            self.retry_button = tk.Button(self.recovery, text="Retry exit", command=retry)
-            self.retry_button.pack(pady=12)
+            button = tk.Button(self.recovery, text="Retry exit", command=retry)
+            button.pack(pady=12)
             self.recovery.protocol("WM_DELETE_WINDOW", lambda: None)
+            # Publish the action only after all construction steps succeed.
+            self.retry_button = button
         else:
             self.retry_button.configure(command=retry)
         self.recovery.deiconify()
@@ -89,8 +107,5 @@ class NotesOwner:
         else:
             self._cleanup_partial()
         self.warning.close()
-        if self.recovery is not None:
-            self.recovery.destroy()
-            self.recovery = None
-            self.retry_button = None
+        self._close_recovery()
         return True

@@ -158,7 +158,8 @@ def test_warning_shutdown_failure_preserves_startup_error(close_failures, capsys
         if calls.count("warning.close") <= close_failures:
             raise OSError("injected native destruction failure")
     root = SimpleNamespace(_corner_bridge=SimpleNamespace(start=start, stop=stop),
-                           quit=record("root.quit"), destroy=record("root.destroy"))
+                           quit=record("root.quit"), destroy=record("root.destroy"), _w=".",
+                           tk=SimpleNamespace(call=lambda *args: () if "root.destroy" in calls else (".",)))
     state = SimpleNamespace(root=root, _corner_warning=SimpleNamespace(close=close),
         animator=SimpleNamespace(stop_animation=record("animator")),
         input_handler=SimpleNamespace(stop_mouse_listener=record("mouse")),

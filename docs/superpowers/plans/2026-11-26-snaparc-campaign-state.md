@@ -640,3 +640,64 @@ The three-fixture candidate passed the same ordered 81 cases in both one diagnos
 Retained evidence: three-fixture manifest SHA256 4c0a7988f8a13e22a4f9e86f8a25b442a9e0c1f9186ff0610f0804559bd28e5b; baseline result 25149f0f7d256320e34ba0d776ff1a980d90f53a0fe934ecf8f075795dfdb86b; diagnostic candidate result 88d5321c909c2c017185f81a27fd654c4b60963b6d628e580cb270afe54f990c; plain candidate result 3682801d890cd9fcd892207933550e1c06f75344421eda83d332cfe8cc07f73b. Independent review is recorded with the isolated three-fixture candidate. The source baseline is e33a0ad98fd34919161c739b209cf18a169fc878; 426 other Git blobs remain exact.
 
 This closes the demonstrated test-fixture lifetime defect within that combined gate. It does not certify actual application shutdown: source inspection still finds main.on_exit stopping the bridge and destroying the root without detaching root._corner_bridge. That production ownership path needs its own native assessment. Interactive foreground, hotplug/mixed-DPI, full application lifecycle, STT/Markdown integration and full campaign acceptance remain open. No browser ownership recovery, release/publication or campaign DONE is claimed by this checkpoint.
+
+## Operator recovery checkpoint - 2026-11-28 JST
+
+The local recovery checkpoint is based on feature commit
+`6902083c6e57bc04b954c6b9bff75820df1d069e`.
+It addresses the Notes recovery and application teardown blockers before the
+normal TEST109 handoff resumes.
+
+### Changes
+
+- Keep the original startup exception while the Notes owner waits for an explicit
+  Retry action. A returned or failed Tcl event route cannot authorize an unsafe exit.
+- Keep partial recovery controls owned until their destruction is verified.
+  Rebuild missing controls without abandoning a still-live recovery window.
+- Provide an independent owner-thread Win32 recovery window when the Tcl recovery
+  route is unusable. Retry is event-driven, runs outside the native callback, and
+  grants application exit only after Notes closure and native cleanup both verify.
+- Always attempt root destruction even if quitting the Tcl event loop fails.
+  Verify that the root widget command is gone before reporting a completed exit;
+  preserve startup, quit and destruction failures in the exception chain.
+- Remove the successful-fallback traceback reference cycle. Preserve the inherited
+  bridge-before-root-destruction assertion and the fixture lifecycle corrections.
+
+### Verified evidence
+
+The frozen `combined201-revision2` snapshot passed one combined 201-case process:
+201 passed, zero failures/errors/skips, and zero recorded warnings. All 18 Tk roots
+were destroyed on their owner thread and released before each following test.
+No StickyNotesWriter remained at completion; interpreter and launcher both exited.
+The two owned native cases checked real temporary Notes persistence, an explicit
+Retry, HWND/class cleanup, the original startup error, and destruction after an
+injected quit failure. They used real main methods extracted by AST and fake
+non-Notes subsystems.
+
+Evidence root:
+`E:\git-project\cdpa\.runtime\cdpa-takeover-20261127\snaparc-startup-recovery-r10\combined201-revision2`
+
+- Result SHA-256: `34ad87d88d002b63e173b706b86021c8e37de43bfbb8d396a06064b147b7114c`
+- XML SHA-256: `78091a033181c64853488abc0c369100dad7f6699f03ed1a0d5d233b49a55765`
+- Root verification SHA-256: `714c67707c353aa951990b38ccf74378e96b0ce3dde29f8fabf870a98db9dd44`
+- Independent result review SHA-256: `fe26a1496dac445e5fe76018bcc005b70d7cf487cb25a90978eb5f79b850d440`
+
+The first 201-case run is retained as failed (199 passed, 2 failed). Its native
+fixture used the wrong MSG field spelling; the other failure concerned the old
+structural root-destroy check. The final run corrected that fixture and removed
+the unnecessary production alias without weakening the inherited assertion.
+The observed unraisable Tk warning is now an explicit failure condition.
+
+The pure fake reference-count regression temporarily disables cyclic collection
+and restores it; it does not force collection. The combined gate verifies the
+original GC enabled state and thresholds at completion.
+
+### Remaining acceptance
+
+This checkpoint is not full application or campaign acceptance. Production owner
+backlinks are unchanged; fixture-owned cleanup does not prove every production
+reference cycle is gone. Failure of both Tcl and native services remains explicit.
+N05, N11, M01-M06 and comparative performance/foreground/hotplug/mixed-DPI evidence
+remain open under the approved campaign criteria. TEST must inspect the current
+feature branch and continue the existing campaign; no historical role report or
+accepted send receipt is rewritten by this checkpoint.
