@@ -621,3 +621,8 @@ PID14120 clean product HEAD 663e4cae8adc116e8a1986046d9b3e8276c1fb7a, main base 
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn34_cdpa-20261126-110513-584fc0c0.md` SHA256 60959A5189D7A38F711B2AE5BEB17125E2D5B84E0E2792009ED9BE2CA5E22964
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn23_cdpa-20261126-110513-584fc0c0.md` SHA256 61D4D4138C67B1858770501E218C622F0798AA3C3754E458FBEAEAA14757C480
 - `.plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn35_cdpa-20261126-110513-584fc0c0.md` SHA256 D82E12FD567C9BAE86726803BAC74F59351081BFA1097E36EC89FEA72D9890E0
+
+## TEST24 / DEV37 checkpoint
+TEST24 80 distinct passing cases plus 3 subtests, 3 protected startup AST failures; native singleton and partial registration quarantine bounded PASS. Startup recovery FAIL: no actionable retry before tray startup, recovery exception masks original. DEV37 admitted; inherited prior sole writer/AUDIT. Next regression-first recovery control and actual lifecycle. No live data.
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-test_turn24_cdpa-20261126-110513-584fc0c0.md SHA256 B8AA0AF7001269D1C13CB1CE520F4FFB0946C284CC52A77D2F15C98F6574CF54
+- .plan/snaparc-floating-notes-202611263/snaparc-floating-notes-202611263-dev_turn36_cdpa-20261126-110513-584fc0c0.md SHA256 5457EF0E23DFEA8B51DBE8BA6F81B1CBD808FF0E42BABA9C65D2A42A79B61C6E
