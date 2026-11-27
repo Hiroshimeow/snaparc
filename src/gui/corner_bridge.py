@@ -43,6 +43,7 @@ class CornerBridge:
         self._stop_failed = False
         self._epoch = 0
         self._last_warning = ()
+        self._warning_dirty = False
         self._warning_attempt_state = None
         self._warning_attempts = 0
         self._warning_inflight = None
@@ -63,6 +64,7 @@ class CornerBridge:
         self._epoch += 1
         self._running = True
         self._last_warning = ()
+        self._warning_dirty = False
         self._warning_attempt_state = None
         self._warning_attempts = 0
         self._warning_inflight = None
@@ -175,34 +177,38 @@ class CornerBridge:
         return tuple(dict.fromkeys(warnings))
 
     def _publish_warnings(self):
-        if not self._running or self._warning_batch or self.diagnostic is None:
+        if (not self._running or self._warning_batch or self.diagnostic is None
+                or self._warning_inflight is not None):
             return
-        warnings = self._effective_warnings()
-        if warnings is None:
-            return
-        if warnings != self._warning_attempt_state:
-            self._warning_attempt_state = warnings
-            self._warning_attempts = 0
-        if (self._warning_inflight is not None or warnings == self._last_warning
-                or self._warning_attempts >= 2):
-            return
-        epoch = self._epoch
-        token = object()
-        self._warning_inflight = token
-        self._warning_attempts += 1
-        delivered = self._invoke(self.diagnostic, warnings)
-        if self._warning_inflight is not token:
-            return
-        self._warning_inflight = None
-        if not self._running or epoch != self._epoch:
-            return
-        current = self._effective_warnings()
-        # The actual delivered surface may need to be replaced even if the
-        # callback synchronously changed the subscriptions or topology.
-        if delivered:
-            self._last_warning = warnings
-        if current is not None and current != warnings:
-            self._publish_warnings()
+        # At most one delivery and one changed-state reconciliation per
+        # legitimate publication. Further changes wait for the next dispatch.
+        for _ in range(2):
+            warnings = self._effective_warnings()
+            if warnings is None:
+                return
+            if warnings != self._warning_attempt_state:
+                self._warning_attempt_state = warnings
+                self._warning_attempts = 0
+            if ((warnings == self._last_warning and not self._warning_dirty)
+                    or self._warning_attempts >= 2):
+                return
+            epoch = self._epoch
+            token = object()
+            self._warning_inflight = token
+            self._warning_attempts += 1
+            self._warning_dirty = True
+            delivered = self._invoke(self.diagnostic, warnings)
+            if self._warning_inflight is not token:
+                return
+            self._warning_inflight = None
+            if not self._running or epoch != self._epoch:
+                return
+            if delivered:
+                self._last_warning = warnings
+                self._warning_dirty = False
+            current = self._effective_warnings()
+            if current is None or current == warnings:
+                return
 
     def _dispatch(self, event, epoch):
         if not self._current(event, epoch, require_valid=event.kind != "error"):

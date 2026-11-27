@@ -455,8 +455,9 @@ def test_diagnostic_persistent_failure_budget_and_rearm():
         bridge._dispatch(event, bridge._epoch)
     assert len(seen) == 2
     bridge.unregister("w")
+    assert seen[-1] == ()  # even failed delivery may have changed the surface
     bridge.register("new", lambda e: None, topology=fail)
-    assert len(seen) == 3
+    assert len(seen) == 4 and seen[-1] == seen[0]
 
 
 def test_diagnostic_reentrant_recovery():
@@ -476,3 +477,46 @@ def test_diagnostic_reentrant_recovery():
     bridge.register("w", lambda e: None, topology=fail)
     assert len(seen) == 2 and seen[0] and seen[1] == ()
     assert bridge._last_warning == ()
+
+def test_diagnostic_partial_delivery_requires_recovery():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    seen = []
+    def notify(warnings):
+        seen.append(warnings)
+        if warnings:
+            raise OSError("partial delivery")
+    bridge = CornerBridge(Root(), monitor, diagnostic=notify)
+    bridge._running = True
+    monitor._reset(build_topology([Display((0,0,800,600),(0,0,800,560))]), "topology")
+    monitor.drain()
+    def fail(event):
+        raise OSError("placement")
+    bridge.register("w", lambda e: None, topology=fail)
+    bridge.unregister("w")
+    assert len(seen) == 2 and seen[-1] == ()
+
+
+def test_diagnostic_alternating_reentry_is_bounded():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    seen = []
+    alternating = [True]
+    def fail(event):
+        raise OSError("placement")
+    def notify(warnings):
+        seen.append(warnings)
+        if alternating[0] and len(seen) < 20:
+            if warnings:
+                bridge.unregister("w")
+            else:
+                bridge.register("w", lambda e: None, topology=fail)
+    bridge = CornerBridge(Root(), monitor, diagnostic=notify)
+    bridge._running = True
+    top = monitor._reset(build_topology([Display((0,0,800,600),(0,0,800,560))]), "topology")
+    monitor.drain()
+    bridge.register("w", lambda e: None, topology=fail)
+    assert len(seen) <= 2
+    alternating[0] = False
+    bridge._dispatch(Transition(top.generation, "topology", 1, 0, top), bridge._epoch)
+    assert seen[-1] == bridge._effective_warnings()
