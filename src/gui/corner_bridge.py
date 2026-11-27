@@ -20,6 +20,7 @@ class Subscription:
     topology: Callable[[Transition], None] | None
     topology_generation: int | None = None
     topology_attempted_generation: int | None = None
+    topology_failed_generation: int | None = None
 
 
 class CornerBridge:
@@ -41,7 +42,10 @@ class CornerBridge:
         self._running = False
         self._stop_failed = False
         self._epoch = 0
-        self._last_warning = None
+        self._last_warning = ()
+        self._topology_warnings = ()
+        self._warning_generation = None
+        self._warning_batch = 0
 
     def _assert_owner(self):
         if threading.get_ident() != self._owner:
@@ -55,7 +59,9 @@ class CornerBridge:
             return False
         self._epoch += 1
         self._running = True
-        self._last_warning = None
+        self._last_warning = ()
+        self._topology_warnings = ()
+        self._warning_generation = None
         try:
             self._schedule()
         except Exception:
@@ -77,11 +83,20 @@ class CornerBridge:
         self._subscriptions[key] = sub
         if snapshot is not None:
             event = Transition(generation, "topology", sequence, 0., snapshot)
-            self._deliver_topology(key, sub, event, self._epoch)
+            self._warning_batch += 1
+            try:
+                self._set_topology_warnings(event, self._epoch)
+                self._deliver_topology(key, sub, event, self._epoch)
+            finally:
+                self._warning_batch -= 1
+                self._publish_warnings()
+        else:
+            self._publish_warnings()
 
     def unregister(self, key):
         self._assert_owner()
         self._subscriptions.pop(key, None)
+        self._publish_warnings()
 
     def _schedule(self):
         epoch = self._epoch
@@ -132,21 +147,46 @@ class CornerBridge:
             if success:
                 sub.topology_generation = event.generation
                 return
-        if self.diagnostic is not None:
-            self._invoke(self.diagnostic, ("Window placement failed. Check Windows display settings.",))
+        sub.topology_failed_generation = event.generation
 
-    def _dispatch(self, event, epoch):
-        control = event.kind in ("topology", "resync")
+    def _set_topology_warnings(self, event, epoch):
         if not self._current(event, epoch, require_valid=event.kind != "error"):
             return
-        if self.diagnostic is not None:
-            warnings = tuple(event.topology.diagnostics) if control and event.topology else ()
-            if event.diagnostic:
-                warnings += (event.diagnostic,)
-            if (control or event.kind == "error") and warnings != self._last_warning:
-                self._last_warning = warnings
-                if warnings:
-                    self._invoke(self.diagnostic, warnings)
+        warnings = tuple(event.topology.diagnostics) if event.topology else ()
+        if event.diagnostic:
+            warnings += (event.diagnostic,)
+        self._topology_warnings = warnings
+        self._warning_generation = event.generation
+
+    def _publish_warnings(self):
+        if not self._running or self._warning_batch or self.diagnostic is None:
+            return
+        generation, _, valid = self.monitor.cursor()
+        if self._warning_generation != generation:
+            return
+        warnings = self._topology_warnings
+        if valid and any(s.topology_failed_generation == generation
+                         for s in self._subscriptions.values()):
+            warnings += ("Window placement failed. Check Windows display settings.",)
+        warnings = tuple(dict.fromkeys(warnings))
+        if warnings != self._last_warning:
+            self._last_warning = warnings
+            self._invoke(self.diagnostic, warnings)
+
+    def _dispatch(self, event, epoch):
+        if not self._current(event, epoch, require_valid=event.kind != "error"):
+            return
+        self._warning_batch += 1
+        try:
+            if event.kind in ("topology", "resync", "error"):
+                self._set_topology_warnings(event, epoch)
+            self._dispatch_subscribers(event, epoch)
+        finally:
+            self._warning_batch -= 1
+            self._publish_warnings()
+
+    def _dispatch_subscribers(self, event, epoch):
+        control = event.kind in ("topology", "resync")
         for key, sub in tuple(self._subscriptions.items()):
             if not self._current(event, epoch):
                 break

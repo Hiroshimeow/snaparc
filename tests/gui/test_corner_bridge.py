@@ -359,3 +359,55 @@ def test_topology_liveness_reentry_does_not_redeliver():
     bridge.register("w", lambda e: pytest.fail("synthetic entry"),
                     alive=alive, topology=lambda e: delivered.append(e.generation))
     assert delivered == [top.generation]
+
+def test_placement_diagnostic_aggregate_and_rearm():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    warnings = []
+    bridge = CornerBridge(Root(), monitor, diagnostic=warnings.append)
+    bridge._running = True
+    layout = build_topology([Display((0,0,800,600),(0,0,800,560))])
+    monitor._reset(layout, "topology")
+    monitor.drain()
+    attempts = []
+    def fail(event):
+        attempts.append(event.generation)
+        raise OSError("placement")
+    for key in ("a", "b"):
+        bridge.register(key, lambda e: pytest.fail("synthetic entry"), topology=fail)
+    assert len(attempts) == 4
+    assert all(s.topology_generation is None for s in bridge._subscriptions.values())
+    assert len(warnings) == 1 and warnings[0]
+    bridge.unregister("a")
+    assert len(warnings) == 1
+    bridge.unregister("b")
+    assert warnings[-1] == () and len(warnings) == 2
+    bridge.register("c", lambda e: pytest.fail("synthetic entry"), topology=fail)
+    assert warnings == [warnings[0], (), warnings[0]]
+
+
+def test_placement_diagnostic_persistent_new_generation():
+    from src.core.corner_monitor import CornerMonitor, Monitor as Display, build_topology
+    monitor = CornerMonitor()
+    warnings = []
+    bridge = CornerBridge(Root(), monitor, diagnostic=warnings.append)
+    bridge._running = True
+    layout = build_topology([Display((0,0,800,600),(0,0,800,560))])
+    monitor._reset(layout, "topology")
+    monitor.drain()
+    state = [True]
+    def callback(event):
+        if state[0]:
+            raise OSError("placement")
+    for key in ("a", "b"):
+        bridge.register(key, lambda e: pytest.fail("synthetic entry"), topology=callback)
+    assert len(warnings) == 1
+    monitor._reset(layout, "topology")
+    for event in monitor.drain():
+        bridge._dispatch(event, bridge._epoch)
+    assert len(warnings) == 1
+    state[0] = False
+    monitor._reset(layout, "topology")
+    for event in monitor.drain():
+        bridge._dispatch(event, bridge._epoch)
+    assert len(warnings) == 2 and warnings[-1] == ()
