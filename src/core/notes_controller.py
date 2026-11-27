@@ -1,7 +1,13 @@
 """Owner-thread note mutations and single-shot persistence scheduling."""
 import copy
 import threading
-from src.core.notes_store import validate
+from src.core.notes_store import validate, new_document
+
+
+class NotesTransitionError(RuntimeError):
+    def __init__(self, stage):
+        self.stage = stage
+        super().__init__(f"Notes save failed {stage} transition; retry saving retained content")
 
 
 class NotesController:
@@ -80,6 +86,73 @@ class NotesController:
                         if n["id"] == (ident or doc["draft"]["id"]))
             note["text"] = text
         return self.mutate(change)
+
+    @staticmethod
+    def _find(doc, ident):
+        for note in [doc["draft"], *doc["archive"]]:
+            if note["id"] == ident:
+                return note
+        raise ValueError("Unknown note identity")
+
+    def _transition(self, change, timeout):
+        self._assert_owner()
+        self._assert_not_mutating()
+        if self.closed:
+            raise RuntimeError("Notes controller closed")
+        self._mutating = True
+        try:
+            candidate = self.document
+            change(candidate)
+            validate(candidate)
+            if candidate == self._document:
+                return False
+            self._cancel()
+            self._submit()
+            if not self.writer.wait(self.revision, timeout):
+                raise NotesTransitionError("before")
+            self._document = copy.deepcopy(candidate)
+            self.revision += 1
+            self._submit()
+            if not self.writer.wait(self.revision, timeout):
+                raise NotesTransitionError("after")
+            return True
+        finally:
+            self._mutating = False
+
+    def pin(self, ident, timeout=5):
+        def change(doc):
+            note = self._find(doc, ident)
+            if note is not doc["draft"]:
+                return
+            doc["archive"].append(note)
+            doc["draft"] = new_document()["draft"]
+            doc["active_id"] = ident
+        return self._transition(change, timeout)
+
+    def reopen(self, ident, timeout=5):
+        def change(doc):
+            self._find(doc, ident)
+            if ident != (doc["active_id"] or doc["draft"]["id"]):
+                doc["active_id"] = ident
+        return self._transition(change, timeout)
+
+    def rename(self, ident, title, timeout=5):
+        def change(doc):
+            self._find(doc, ident)["title"] = title
+        return self._transition(change, timeout)
+
+    def unpin(self, ident, timeout=5, *, protected_ids=()):
+        def change(doc):
+            note = self._find(doc, ident)
+            draft = doc["draft"]
+            if note is draft:
+                return
+            if draft["text"] or draft["title"] or draft["id"] in protected_ids:
+                raise ValueError("Preserve or pin the existing draft before unpinning")
+            doc["archive"].remove(note)
+            doc["draft"] = note
+            doc["active_id"] = ident
+        return self._transition(change, timeout)
 
     def _submit(self):
         if self.dirty:

@@ -139,3 +139,105 @@ def test_mutation_guard_releases_after_exception(tmp_path):
         assert c.close(2)
     finally:
         writer.close()
+
+def test_archive_identity_and_restart(tmp_path):
+    store = NotesStore(tmp_path)
+    calls = []
+    def save(doc):
+        calls.append(doc)
+        store.save(doc)
+    writer = NotesWriter(save)
+    clock = Clock()
+    c = NotesController(store.load(), writer, clock.schedule, clock.cancel, lambda: clock.now / 1000)
+    try:
+        original = c.document["draft"]["id"]
+        c.edit("Ti\u1ebfng Vi\u1ec7t")
+        assert c.pin(original)
+        blank = c.document["draft"]["id"]
+        assert blank != original and c.document["active_id"] == original
+        assert c.document["archive"][0]["id"] == original
+        assert c.document["archive"][0]["text"] == "Ti\u1ebfng Vi\u1ec7t"
+        assert not c.dirty and not clock.jobs
+        count = len(calls)
+        assert not c.pin(original)
+        assert not c.reopen(original)
+        assert len(calls) == count
+        assert c.reopen(blank)
+        assert c.rename(original, "Ghi ch\u00fa")
+        assert c.document["active_id"] == blank
+        assert c.document["archive"][0]["title"] == "Ghi ch\u00fa"
+        assert c.unpin(original)
+        assert c.document["draft"]["id"] == original
+        assert c.document["active_id"] == original
+        assert not c.document["archive"]
+        assert c.document["draft"]["text"] == "Ti\u1ebfng Vi\u1ec7t"
+        assert c.close(3)
+        assert NotesStore(tmp_path).load() == c.document
+    finally:
+        writer.close()
+
+
+def test_archive_collision_and_unknown_target(tmp_path):
+    store = NotesStore(tmp_path)
+    writer = NotesWriter(store.save)
+    clock = Clock()
+    c = NotesController(store.load(), writer, clock.schedule, clock.cancel, lambda: clock.now / 1000)
+    try:
+        pinned = c.document["draft"]["id"]
+        c.edit("archive")
+        c.pin(pinned)
+        draft = c.document["draft"]["id"]
+        with pytest.raises(ValueError, match="draft"):
+            c.unpin(pinned, protected_ids={draft})
+        c.reopen(draft)
+        c.edit("unsaved draft")
+        before = c.document
+        revision, jobs = c.revision, dict(clock.jobs)
+        with pytest.raises(ValueError, match="draft"):
+            c.unpin(pinned)
+        with pytest.raises(ValueError, match="identity"):
+            c.reopen("missing")
+        with pytest.raises(ValueError, match="identity"):
+            c.rename("missing", "ignored")
+        assert c.document == before and c.revision == revision and clock.jobs == jobs
+        assert c.close(3)
+    finally:
+        writer.close()
+
+
+@pytest.mark.parametrize("failure_stage", ["before", "after"])
+def test_archive_failed_transition_keeps_content(tmp_path, failure_stage):
+    store = NotesStore(tmp_path)
+    calls = []
+    fail = [True]
+    def save(doc):
+        calls.append(doc)
+        if fail[0] and (failure_stage == "before" or doc["archive"]):
+            raise OSError("injected save failure")
+        store.save(doc)
+    writer = NotesWriter(save)
+    clock = Clock()
+    c = NotesController(store.load(), writer, clock.schedule, clock.cancel, lambda: clock.now / 1000)
+    try:
+        original = c.document["draft"]["id"]
+        c.edit("retain this")
+        from src.core.notes_controller import NotesTransitionError
+        with pytest.raises(NotesTransitionError) as exc:
+            c.pin(original)
+        assert exc.value.stage == failure_stage
+        assert c.dirty and not c.closed
+        if failure_stage == "before":
+            assert c.document["draft"]["id"] == original and not c.document["archive"]
+            assert c.document["draft"]["text"] == "retain this"
+        else:
+            assert c.document["archive"][0]["id"] == original
+            assert c.document["archive"][0]["text"] == "retain this"
+            assert c.document["active_id"] == original
+        fail[0] = False
+        assert c.flush(3)
+        if failure_stage == "before":
+            assert c.pin(original)
+        assert c.close(3)
+        assert NotesStore(tmp_path).load() == c.document
+    finally:
+        writer.close()
