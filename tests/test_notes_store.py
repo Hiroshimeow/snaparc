@@ -82,3 +82,33 @@ def test_wait_ignores_superseded_failure(latest):
     finally:
         release.set()
         writer.close()
+
+@pytest.mark.parametrize("member", ["draft_text", "version", "draft", "archive", "active_id", "archive_id", "archive_title"])
+def test_duplicate_json_members_preserve_original(tmp_path, member):
+    store = NotesStore(tmp_path)
+    doc = store.load()
+    doc["draft"]["text"] = "kept"
+    doc["archive"].append(new_document()["draft"])
+    store.save(doc)
+    raw = store.path.read_text(encoding="utf-8")
+    if member == "draft_text":
+        raw = raw.replace('"text": "kept"', '"text": "conflict", "text": "kept"', 1)
+    elif member.startswith("archive_"):
+        key = member.removeprefix("archive_")
+        encoded = json.dumps(doc["archive"][0][key])
+        token = json.dumps(key) + ": " + encoded
+        start = raw.index('"archive":')
+        raw = raw[:start] + raw[start:].replace(token, json.dumps(key) + ': "conflict", ' + token, 1)
+    else:
+        raw = raw.replace("{", "{" + json.dumps(member) + ": null, ", 1)
+    original = raw.encode("utf-8")
+    store.path.write_bytes(original)
+    fresh = NotesStore(tmp_path)
+    with pytest.raises(RecoveryRequired):
+        fresh.load()
+    with pytest.raises(RecoveryRequired):
+        fresh.save(doc)
+    with pytest.raises(RecoveryRequired):
+        fresh.load()
+    assert store.path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [store.path]

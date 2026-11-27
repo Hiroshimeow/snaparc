@@ -18,6 +18,15 @@ def new_document():
             "archive": [], "active_id": None}
 
 
+def _unique_members(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON object member")
+        result[key] = value
+    return result
+
+
 def validate(doc):
     if not isinstance(doc, dict) or set(doc) != {"version", "draft", "archive", "active_id"} or type(doc["version"]) is not int or doc["version"] != 1:
         raise ValueError("Invalid notes schema")
@@ -50,7 +59,7 @@ class NotesStore:
             except FileNotFoundError:
                 doc = new_document()
             else:
-                doc = json.loads(raw)
+                doc = json.loads(raw, object_pairs_hook=_unique_members)
                 validate(doc)
         except (OSError, ValueError, TypeError) as exc:
             self._blocked = True
