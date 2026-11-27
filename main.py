@@ -1494,11 +1494,36 @@ class ScreenshotApp:
             self.on_exit(None, None)
         return "restart" if self.restart_requested else "exit"
 
-    def request_exit(self, icon=None, item=None):
-        if self.icon:
-            self.icon.stop()
-        if self.root:
+    def _close_notes(self):
+        notes = getattr(self, "_sticky_notes", None)
+        if notes is None:
+            return True
+        try:
+            if notes.close():
+                return True
+        except Exception as exc:
+            print(f"Notes close failed: {exc}")
+        notes.report_failure()
+        return False
+
+    def _request_notes_exit(self, restart):
+        if getattr(self, "_exit_authorized", False):
+            return True
+        if getattr(self, "_exit_pending", False):
+            return False
+        self._exit_pending = True
+        try:
+            if not self._close_notes():
+                return False
+            self._exit_authorized = True
+            self.restart_requested = restart
             self.root.quit()
+            return True
+        finally:
+            self._exit_pending = False
+
+    def request_exit(self, icon=None, item=None):
+        return self._run_on_ui_thread(lambda: self._request_notes_exit(False))
 
     def on_exit(self, icon, item):
         print("Exiting application...")
@@ -1548,8 +1573,7 @@ class ScreenshotApp:
         print("Application exited.")
 
     def reset_app(self, icon, item):
-        self.restart_requested = True
-        self.root.after(0, self.root.quit)
+        return self._run_on_ui_thread(lambda: self._request_notes_exit(True))
 
     def _capture_and_process(
         self,
