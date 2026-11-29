@@ -722,3 +722,6 @@ Added owner-thread latest-state capture in `NotesOwner`: live editor sync is att
 
 ### DEV turn 1 widened pre-handoff regression
 Replayed the prior TEST25-style shards on the integrated candidate with the new emergency tests included. First widened attempt produced 201 PASS +3 subtests and one failure only in the subprocess observation assertion: under the larger loaded shard the child was still alive at the 350ms timeout but had not finished imports/printed the containment marker. Production behavior was unchanged; test observation window was increased to a bounded 2.0s while retaining both requirements (child remains alive and containment text is emitted). Focused child node then passed in 2.39s; widened primary shard passed 202 +3 subtests in 8.11s; second GUI/native shard passed 49/49 in 3.87s. This is DEV evidence only, not independent TEST. Remaining campaign acceptance stays open exactly as before outside this catastrophic-retention slice.
+
+### DEV turn 1 handoff inventory
+Product candidate `a470ca65b28848c8944e60139bdb2a7350770e74` is routed to independent TEST. Report `.plan/snaparc-floating-notes-2026112632/snaparc-floating-notes-202611263-dev2_turn1_cdpa-20261129-141333-e41ffad1.md` SHA256 C86B3891CA71AA1BED7248BF4F4DE84C2D3309759E62546209A70E13B8B894C4. Report final route is TEST; no campaign DONE claim.
