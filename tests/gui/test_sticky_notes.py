@@ -2,6 +2,39 @@
 from types import SimpleNamespace
 from src.gui.sticky_notes import StickyNotes
 
+def test_record_button_uses_injected_notes_stt_and_stable_active_id(tmp_path):
+    import time
+    from src.core.notes_store import NotesStore, NotesWriter
+    from src.core.notes_controller import NotesController
+
+    class FakeStt:
+        def __init__(self):
+            self.targets = []
+        def toggle_recording(self, ident):
+            self.targets.append(ident)
+            return True
+
+    root = tk.Tk()
+    root.withdraw()
+    store = NotesStore(tmp_path)
+    writer = NotesWriter(store.save)
+    c = NotesController(store.load(), writer, root.after, root.after_cancel, time.monotonic)
+    bridge = SimpleNamespace(register=lambda *a, **kw: None, unregister=lambda *a: None)
+    stt = FakeStt()
+    note = None
+    try:
+        note = StickyNotes(root, c, bridge, focus=SimpleNamespace(), stt=stt)
+        assert note.record_button.cget("state") == "normal"
+        target = note._active()["id"]
+        note.record_button.invoke()
+        assert stt.targets == [target]
+    finally:
+        if note is not None:
+            note.close()
+        writer.close()
+        root.destroy()
+
+
 def test_corner_truth_table_and_hide(tmp_path):
     from src.core.notes_store import NotesStore, NotesWriter
     from src.core.notes_controller import NotesController

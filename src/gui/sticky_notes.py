@@ -25,9 +25,10 @@ class NativeFocus:
 
 
 class StickyNotes:
-    def __init__(self, root, controller, bridge, *, focus=None):
+    def __init__(self, root, controller, bridge, *, focus=None, stt=None):
         self.controller = controller
         self.bridge = bridge
+        self.stt = stt
         self.focus = focus if focus is not None else NativeFocus()
         self.closed = False
         self._closing = False
@@ -43,7 +44,13 @@ class StickyNotes:
             tk.Label(self.header, textvariable=self.status, bg="#262626", fg="#E6E6E6").pack(side="left")
             tk.Button(self.header, text="X", command=self.hide).pack(side="right")
             tk.Button(self.header, text="Pin", command=self.pin).pack(side="right")
-            tk.Button(self.header, text="Record", state="disabled").pack(side="right")
+            self.record_button = tk.Button(
+                self.header,
+                text="Record",
+                state="normal" if self.stt is not None else "disabled",
+                command=self.record,
+            )
+            self.record_button.pack(side="right")
             self.editor = tk.Text(self.window, undo=True, wrap="word", bg="#181818", fg="#E6E6E6")
             self.editor.pack(fill="both", expand=True)
             self._load_editor()
@@ -115,6 +122,15 @@ class StickyNotes:
             self.controller.pin(self._active()["id"])
         except Exception as exc:
             self.status.set(str(exc))
+
+    def record(self):
+        if not self.alive() or self.stt is None:
+            return False
+        try:
+            return bool(self.stt.toggle_recording(self._active()["id"]))
+        except Exception as exc:
+            self.status.set(str(exc))
+            return False
 
     def _shutdown_error(self, exc):
         try:

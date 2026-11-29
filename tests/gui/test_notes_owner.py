@@ -12,6 +12,73 @@ def _destroy_owned_root(root):
         del root._notes_owner
     root.destroy()
 
+def test_owner_wires_distinct_notes_recorder_and_fail_closed_stt(tmp_path):
+    root=tk.Tk()
+    root.withdraw()
+    bridge=SimpleNamespace(register=lambda *a,**kw:None,unregister=lambda *a:None)
+    owner=None
+    try:
+        owner=NotesOwner.attach(root,bridge,tmp_path)
+        assert owner.stt is not None
+        assert owner.notes_recorder is not None
+        assert owner.notes_recorder is not getattr(owner, "recorder", None)
+        assert owner.notes_recorder.output_folder == str((tmp_path / "recordings").resolve())
+        assert owner.stt.permission_fn() is False
+        assert owner.surface.record_button.cget("state") == "normal"
+    finally:
+        _destroy_owned_root(root)
+
+
+def test_owner_injected_offline_stt_updates_only_visible_target(tmp_path):
+    class FakeRecorder:
+        def __init__(self, output_folder):
+            self.output_folder = output_folder
+            self.is_recording = False
+        def start_recording(self):
+            self.is_recording = True
+            return True
+        def stop_recording(self):
+            self.is_recording = False
+            return str(tmp_path / "recordings" / "fake.wav")
+
+    calls = []
+    def transcribe(path, success, error):
+        calls.append((path, success, error))
+        return True
+
+    root=tk.Tk()
+    root.withdraw()
+    bridge=SimpleNamespace(register=lambda *a,**kw:None,unregister=lambda *a:None)
+    owner=None
+    try:
+        owner=NotesOwner.attach(
+            root,
+            bridge,
+            tmp_path,
+            stt_permission_fn=lambda: True,
+            transcribe_fn=transcribe,
+            recorder_factory=FakeRecorder,
+        )
+        a=owner.surface._active()["id"]
+        owner.controller.edit("A")
+        owner.controller.pin(a)
+        b=owner.controller.document["draft"]["id"]
+        owner.controller.reopen(a)
+        owner.surface._load_editor()
+        assert owner.surface.editor.get("1.0","end-1c")=="A"
+
+        request=owner.stt.submit(b, tmp_path / "b.wav")
+        assert request and len(calls)==1
+        calls[0][1]("B transcript")
+        root.update()
+
+        assert owner.controller._find(owner.controller.document,b)["text"]=="B transcript"
+        assert owner.surface._active()["id"]==a
+        assert owner.surface.editor.get("1.0","end-1c")=="A"
+    finally:
+        _destroy_owned_root(root)
+
+
 def test_root_singleton(tmp_path):
     root=tk.Tk()
     root.withdraw()

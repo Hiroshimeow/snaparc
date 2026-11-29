@@ -19,6 +19,8 @@ class NotesOwner:
         self.root = root
         self.bridge = bridge
         self.writer = self.controller = self.surface = None
+        self.stt = None
+        self.notes_recorder = None
         self.failure = None
         self.warning = NativeWarning()
         self.ready = False
@@ -30,7 +32,16 @@ class NotesOwner:
         self._emergency_revision = 0
 
     @classmethod
-    def attach(cls, root, bridge, directory):
+    def attach(
+        cls,
+        root,
+        bridge,
+        directory,
+        *,
+        stt_permission_fn=None,
+        transcribe_fn=None,
+        recorder_factory=None,
+    ):
         existing = getattr(root, "_notes_owner", None)
         if existing is not None:
             return existing
@@ -51,6 +62,25 @@ class NotesOwner:
                                                metadata=meta)
             owner.surface = StickyNotes.__new__(StickyNotes)
             StickyNotes.__init__(owner.surface, root, owner.controller, bridge)
+            if hasattr(owner.surface, "record_button"):
+                from src.services.notes_stt import NotesSttCoordinator
+                if recorder_factory is None:
+                    from src.utils.AudioRecorder import AudioRecorder
+                    recorder_factory = AudioRecorder
+                owner.notes_recorder = recorder_factory(
+                    output_folder=str((owner.directory / "recordings").resolve())
+                )
+                owner.stt = NotesSttCoordinator(
+                    owner.controller,
+                    lambda callback: root.after(0, callback),
+                    owner.notes_recorder,
+                    transcribe_fn=transcribe_fn,
+                    permission_fn=stt_permission_fn or (lambda: False),
+                    status_fn=owner._stt_status,
+                    note_updated_fn=owner._stt_note_updated,
+                )
+                owner.surface.stt = owner.stt
+                owner.surface.record_button.configure(state="normal")
             owner.ready = True
             owner.recovery_candidates = owner.recovery_store.discover()
             owner.report_recovery_candidates()
@@ -65,6 +95,22 @@ class NotesOwner:
             except Exception as report:
                 print("Notes warning delivery failed:", report)
         return owner
+
+    def _stt_status(self, message):
+        surface = self.surface
+        if surface is None or not getattr(surface, "alive", lambda: False)():
+            return
+        surface.status.set(str(message))
+
+    def _stt_note_updated(self, ident):
+        surface = self.surface
+        if surface is None or not getattr(surface, "alive", lambda: False)():
+            return
+        try:
+            if surface._active()["id"] == ident:
+                surface._load_editor()
+        except Exception as exc:
+            surface.status.set(str(exc))
 
     def report_recovery_candidates(self):
         valid = [item for item in self.recovery_candidates if item.valid]
@@ -186,6 +232,8 @@ class NotesOwner:
         )
 
     def _cleanup_partial(self):
+        if self.stt is not None:
+            self.stt.close()
         if self.surface is not None:
             self.surface._closing = True
             self.bridge.unregister(self.surface)
@@ -241,6 +289,8 @@ class NotesOwner:
         if self.ready:
             if not self.surface.close():
                 return False
+            if self.stt is not None:
+                self.stt.close()
         else:
             self._cleanup_partial()
         self.warning.close()

@@ -97,6 +97,20 @@ class NotesController:
             note["text"] = text
         return self.mutate(change)
 
+    def append_to_note(self, ident, text):
+        self._assert_owner()
+        payload = str(text or "").strip()
+        if not payload:
+            return False
+
+        def change(doc):
+            note = self._find(doc, ident)
+            current = note["text"]
+            separator = "" if not current or current.endswith("\n") else "\n"
+            note["text"] = current + separator + payload
+
+        return self.mutate(change)
+
     @staticmethod
     def _find(doc, ident):
         for note in [doc["draft"], *doc["archive"]]:

@@ -177,6 +177,29 @@ def test_archive_identity_and_restart(tmp_path):
         writer.close()
 
 
+def test_append_to_note_targets_stable_identity_with_single_separator(tmp_path):
+    store = NotesStore(tmp_path)
+    writer = NotesWriter(store.save)
+    clock = Clock()
+    c = NotesController(store.load(), writer, clock.schedule, clock.cancel, lambda: clock.now / 1000)
+    try:
+        first = c.document["draft"]["id"]
+        c.edit("existing")
+        c.pin(first)
+        second = c.document["draft"]["id"]
+        c.reopen(second)
+
+        assert c.append_to_note(first, "transcript")
+        assert c._find(c.document, first)["text"] == "existing\ntranscript"
+        assert c._find(c.document, second)["text"] == ""
+        assert not c.append_to_note(first, "   ")
+        with pytest.raises(ValueError, match="identity"):
+            c.append_to_note("missing", "no")
+    finally:
+        c.close(2)
+        writer.close()
+
+
 def test_archive_collision_and_unknown_target(tmp_path):
     store = NotesStore(tmp_path)
     writer = NotesWriter(store.save)
