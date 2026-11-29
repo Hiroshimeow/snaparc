@@ -225,6 +225,134 @@ def test_table_overlay_click_moves_text_caret_and_edit_to_clicked_source_cell(te
     assert text.get("6.0", "6.end") == "outside"
 
 
+def test_source_mutations_coalesce_to_one_latest_snapshot_parse(text_window):
+    root, text = text_window
+    text.insert("1.0", "start")
+    window = _window_for_text(root, text)
+    window._setup_markdown_mutation_tracking()
+    root.update()
+
+    real_parser = floating_module.parse_markdown
+    with mock.patch.object(
+        floating_module, "parse_markdown", wraps=real_parser
+    ) as parser:
+        text.insert("end", " **one**")
+        root.update()
+        text.insert("end", " **two**")
+        root.update()
+
+        root.after(120, root.quit)
+        root.mainloop()
+
+    assert parser.call_count == 1
+    assert parser.call_args.args[0] == "start **one** **two**"
+    assert bool(text.edit_modified()) is False
+
+
+def test_table_overlay_rebuilds_automatically_after_source_edit(text_window):
+    root, text = text_window
+    source = (
+        "| Ten | Diem |\n"
+        "| --- | ---: |\n"
+        "| A | 10 |\n"
+        "| a\u0301 | 11 |\n"
+        "| Thanh pho | 100 |\n"
+        "outside"
+    )
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    window._setup_markdown_mutation_tracking()
+    root.update()
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update()
+
+    old_frame = text._md_table_windows[0]
+    early_cell = next(
+        child
+        for child in old_frame.winfo_children()
+        if getattr(child, "_md_table_cell", False) and child.cget("text") == "a\u0301"
+    )
+    early_cell.event_generate(
+        "<ButtonPress-1>",
+        x=6,
+        y=max(1, early_cell.winfo_height() // 2),
+    )
+    root.update()
+
+    text.insert("insert", "X")
+    root.update()
+    assert not old_frame.winfo_exists(), "stale overlay must stop being interactive immediately"
+
+    root.after(120, root.quit)
+    root.mainloop()
+
+    current = text.get("1.0", "end-1c")
+    assert "| Xa\u0301 | 11 |" in current
+    overlays = text._md_table_windows
+    assert len(overlays) == 1
+    new_frame = overlays[0]
+    changed_cell = next(
+        child
+        for child in new_frame.winfo_children()
+        if getattr(child, "_md_table_cell", False) and child.cget("text") == "Xa\u0301"
+    )
+    later_cell = next(
+        child
+        for child in new_frame.winfo_children()
+        if getattr(child, "_md_table_cell", False) and child.cget("text") == "100"
+    )
+
+    assert changed_cell._md_source_range == (
+        current.index("Xa\u0301"),
+        current.index("Xa\u0301") + len("Xa\u0301"),
+    )
+    assert later_cell._md_source_range == (
+        current.index("100"),
+        current.index("100") + 3,
+    )
+
+    later_cell.event_generate(
+        "<ButtonPress-1>",
+        x=6,
+        y=max(1, later_cell.winfo_height() // 2),
+    )
+    root.update()
+    assert text.index("insert") == text.index(
+        f"1.0 + {current.index('100')} chars"
+    )
+
+    changed_cell.event_generate(
+        "<ButtonPress-1>",
+        x=6,
+        y=max(1, changed_cell.winfo_height() // 2),
+    )
+    root.update()
+    end_root_x = later_cell.winfo_rootx() + max(1, later_cell.winfo_width() - 6)
+    end_root_y = later_cell.winfo_rooty() + max(1, later_cell.winfo_height() // 2)
+    changed_cell.event_generate(
+        "<B1-Motion>",
+        x=max(1, end_root_x - changed_cell.winfo_rootx()),
+        y=max(1, end_root_y - changed_cell.winfo_rooty()),
+    )
+    root.update()
+    changed_cell.event_generate(
+        "<ButtonRelease-1>",
+        x=max(1, end_root_x - changed_cell.winfo_rootx()),
+        y=max(1, end_root_y - changed_cell.winfo_rooty()),
+    )
+    root.update()
+
+    expected_start = current.index("Xa\u0301")
+    expected_end = current.index("100") + 3
+    assert text.index("sel.first") == text.index(
+        f"1.0 + {expected_start} chars"
+    )
+    assert text.index("sel.last") == text.index(
+        f"1.0 + {expected_end} chars"
+    )
+    assert text.get("sel.first", "sel.last") == current[expected_start:expected_end]
+
+
 def test_table_overlay_drag_selects_exact_markdown_source_across_cells(text_window):
     root, text = text_window
     source = (

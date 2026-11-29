@@ -493,6 +493,7 @@ class FloatingWindow:
         self.textbox.insert(tk.END, self.ans)
         self._setup_tags()
         self._parse_markdown()
+        self._setup_markdown_mutation_tracking()
 
         self.win.bind("<Control-n>", self.handle_ctrl_n)
 
@@ -1252,6 +1253,28 @@ class FloatingWindow:
         if not hasattr(self.textbox, "_md_has_tags"):
             self.textbox._md_has_tags = False
 
+    def _setup_markdown_mutation_tracking(self):
+        """Track source edits on the Tk owner thread and rebuild stale overlays."""
+        try:
+            self.textbox.edit_modified(False)
+            self.textbox.bind("<<Modified>>", self._on_markdown_source_modified, add="+")
+        except tk.TclError:
+            pass
+
+    def _on_markdown_source_modified(self, _event=None):
+        try:
+            if not self.textbox.edit_modified():
+                return
+            self.textbox.edit_modified(False)
+        except tk.TclError:
+            return
+        self._markdown_source_changed()
+
+    def _markdown_source_changed(self):
+        """Invalidate stale overlay metadata immediately, then debounce one parse."""
+        self._clear_markdown_table_overlays()
+        self._parse_markdown()
+
     def _parse_markdown(self):
         """Debounce one pure-Python parse for the latest immutable snapshot."""
         timer = getattr(self.textbox, "_md_timer", None)
@@ -1628,7 +1651,11 @@ class FloatingWindow:
         self.textbox.config(state=tk.NORMAL)
         self.textbox.delete("1.0", tk.END)
         self.textbox.insert(tk.END, self.ans)
-        self._parse_markdown()
+        try:
+            self.textbox.edit_modified(False)
+        except tk.TclError:
+            pass
+        self._markdown_source_changed()
         # self.textbox.config(state=tk.DISABLED) # Bỏ comment nếu muốn text chỉ đọc
 
         # --- Snap History: push new entry ---
@@ -1717,7 +1744,11 @@ class FloatingWindow:
         self.textbox.config(state=tk.NORMAL)
         self.textbox.delete("1.0", tk.END)
         self.textbox.insert(tk.END, self.ans)
-        self._parse_markdown()
+        try:
+            self.textbox.edit_modified(False)
+        except tk.TclError:
+            pass
+        self._markdown_source_changed()
         self._update_pin_button()
         self.refresh_follow_state()
         self.refresh_audio_stt_state()
