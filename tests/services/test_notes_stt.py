@@ -262,16 +262,45 @@ def test_callback_queued_then_coordinator_close_does_not_mutate(notes_env, tmp_p
     assert coordinator.request_state(request_id) == "closed"
 
 
-def test_callback_after_controller_close_does_not_mutate(notes_env, tmp_path):
+@pytest.mark.parametrize(
+    ("callback_name", "payload"),
+    [("success", "late"), ("error", RuntimeError("late error"))],
+)
+def test_callback_after_controller_close_never_dispatches_ui(
+    notes_env, tmp_path, callback_name, payload
+):
     _store, _writer, controller = notes_env
     target = _active_id(controller)
     coordinator, provider, ui, _recorder = _make_coordinator(controller, tmp_path)
     request_id = coordinator.submit(target, tmp_path / "a.wav")
+    assert ui.dispatch_count == 0
     assert controller.close(2)
 
-    provider.calls[0]["success"]("late")
-    ui.drain()
+    provider.calls[0][callback_name](payload)
 
+    assert ui.dispatch_count == 0
+    assert ui.callbacks == []
+    assert _text(controller, target) == ""
+    assert coordinator.request_state(request_id) == "closed"
+
+
+@pytest.mark.parametrize(
+    ("callback_name", "payload"),
+    [("success", "late"), ("error", RuntimeError("late error"))],
+)
+def test_callback_after_coordinator_close_never_dispatches_ui(
+    notes_env, tmp_path, callback_name, payload
+):
+    _store, _writer, controller = notes_env
+    target = _active_id(controller)
+    coordinator, provider, ui, _recorder = _make_coordinator(controller, tmp_path)
+    request_id = coordinator.submit(target, tmp_path / "a.wav")
+    coordinator.close()
+
+    provider.calls[0][callback_name](payload)
+
+    assert ui.dispatch_count == 0
+    assert ui.callbacks == []
     assert _text(controller, target) == ""
     assert coordinator.request_state(request_id) == "closed"
 

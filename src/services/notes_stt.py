@@ -86,6 +86,9 @@ class NotesSttCoordinator:
             item = self._requests.get(request_id)
             if item is None or item.state != "pending":
                 return None
+            if self._closed or self.controller.closed:
+                item.state = "closed"
+                return None
             item.state = terminal
             return item
 
