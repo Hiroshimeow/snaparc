@@ -20,7 +20,6 @@ class NotesController:
         self.cancel = cancel
         self.clock = clock
         self.owner = threading.get_ident()
-        self.lifecycle_lock = threading.RLock()
         self.revision = 0
         self._timer = None
         self._token = 0
@@ -254,16 +253,15 @@ class NotesController:
     def close(self, timeout=5):
         self._assert_owner()
         self._assert_not_mutating()
-        with self.lifecycle_lock:
-            self._mutating = True
-            try:
-                deadline = self.clock()+timeout
-                if not self.closed:
-                    if not self._flush(deadline):
-                        return False
-                    self.closed = True
-                result = self.writer.close(max(0, deadline-self.clock()))
-                self.join_failed = not result
-                return result
-            finally:
-                self._mutating = False
+        self._mutating = True
+        try:
+            deadline = self.clock()+timeout
+            if not self.closed:
+                if not self._flush(deadline):
+                    return False
+                self.closed = True
+            result = self.writer.close(max(0, deadline-self.clock()))
+            self.join_failed = not result
+            return result
+        finally:
+            self._mutating = False

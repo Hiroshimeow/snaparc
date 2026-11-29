@@ -79,6 +79,158 @@ def test_owner_injected_offline_stt_updates_only_visible_target(tmp_path):
         _destroy_owned_root(root)
 
 
+def test_owner_close_holds_stt_admission_through_surface_close():
+    import threading
+
+    class FakeStt:
+        def __init__(self):
+            self.admission_lock = threading.RLock()
+            self.closed = False
+        def close(self):
+            with self.admission_lock:
+                self.closed = True
+
+    class FakeDispatcher:
+        def __init__(self):
+            self.closed = False
+        def close(self):
+            self.closed = True
+
+    class ProbeSurface:
+        def __init__(self, stt):
+            self.stt = stt
+            self.worker_acquired = None
+        def close(self):
+            acquired = threading.Event()
+            done = threading.Event()
+            def worker():
+                got = self.stt.admission_lock.acquire(timeout=0.05)
+                self.worker_acquired = got
+                if got:
+                    self.stt.admission_lock.release()
+                acquired.set()
+                done.set()
+            thread = threading.Thread(target=worker)
+            thread.start()
+            assert acquired.wait(1)
+            assert self.worker_acquired is False
+            thread.join(1)
+            return True
+
+    owner = NotesOwner.__new__(NotesOwner)
+    owner.ready = True
+    owner.stt = FakeStt()
+    owner.stt_dispatcher = FakeDispatcher()
+    owner.surface = ProbeSurface(owner.stt)
+    owner.warning = SimpleNamespace(close=lambda: None)
+    owner.recovery = None
+    owner.retry_button = None
+
+    assert owner.close() is True
+    assert owner.stt.closed is True
+    assert owner.stt_dispatcher.closed is True
+
+
+def test_owner_close_failure_releases_admission_without_closing_stt():
+    import threading
+
+    class FakeStt:
+        def __init__(self):
+            self.admission_lock = threading.RLock()
+            self.closed = False
+        def close(self):
+            self.closed = True
+
+    owner = NotesOwner.__new__(NotesOwner)
+    owner.ready = True
+    owner.stt = FakeStt()
+    owner.stt_dispatcher = SimpleNamespace(closed=False, close=lambda: None)
+    owner.surface = SimpleNamespace(close=lambda: False)
+    owner.warning = SimpleNamespace(close=lambda: None)
+    owner.recovery = None
+    owner.retry_button = None
+
+    assert owner.close() is False
+    assert owner.stt.closed is False
+    assert owner.stt.admission_lock.acquire(timeout=0.1) is True
+    owner.stt.admission_lock.release()
+
+
+def test_real_tk_provider_callback_vs_owner_close_is_bounded(tmp_path):
+    import threading
+    import time
+
+    class FakeRecorder:
+        def __init__(self, output_folder):
+            self.output_folder = output_folder
+            self.is_recording = False
+        def start_recording(self):
+            self.is_recording = True
+            return True
+        def stop_recording(self):
+            self.is_recording = False
+            return str(tmp_path / "recordings" / "fake.wav")
+
+    calls = []
+    def transcribe(path, success, error):
+        calls.append((success, error))
+        return True
+
+    for callback_index in (0, 1):
+        root = tk.Tk()
+        root.withdraw()
+        bridge = SimpleNamespace(register=lambda *a, **kw: None,
+                                 unregister=lambda *a: None)
+        owner = None
+        try:
+            owner = NotesOwner.attach(
+                root,
+                bridge,
+                tmp_path / f"case-{callback_index}",
+                stt_permission_fn=lambda: True,
+                transcribe_fn=transcribe,
+                recorder_factory=FakeRecorder,
+            )
+            target = owner.surface._active()["id"]
+            request_id = owner.stt.submit(
+                target,
+                tmp_path / f"case-{callback_index}" / "capture.wav",
+            )
+            success, error = calls[-1]
+            callback = success if callback_index == 0 else error
+            payload = "late" if callback_index == 0 else RuntimeError("late error")
+            ready = threading.Event()
+            go = threading.Event()
+
+            def worker():
+                ready.set()
+                assert go.wait(1)
+                callback(payload)
+
+            thread = threading.Thread(target=worker)
+            thread.start()
+            assert ready.wait(1)
+            started = time.monotonic()
+            go.set()
+            assert owner.close() is True
+            elapsed = time.monotonic() - started
+            thread.join(1)
+
+            assert elapsed < 1.0
+            assert not thread.is_alive()
+            assert owner.controller.closed is True
+            assert owner.stt.request_state(request_id) == "closed"
+            assert owner.stt_dispatcher._closed is True
+            assert len(owner.stt_dispatcher._queue) == 0
+            assert owner.controller._find(owner.controller.document, target)["text"] == ""
+        finally:
+            if owner is not None and not owner.controller.closed:
+                owner.close()
+            if getattr(root, "_notes_owner", None) is not None:
+                del root._notes_owner
+            root.destroy()
+
+
 def test_root_singleton(tmp_path):
     root=tk.Tk()
     root.withdraw()

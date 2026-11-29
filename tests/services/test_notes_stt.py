@@ -313,8 +313,6 @@ def test_callback_after_coordinator_close_never_dispatches_ui(
 def test_controller_close_wins_atomic_admission_race(
     notes_env, tmp_path, callback_name, payload
 ):
-    from contextlib import nullcontext
-
     _store, _writer, controller = notes_env
     target = _active_id(controller)
     coordinator, provider, ui, _recorder = _make_coordinator(controller, tmp_path)
@@ -328,13 +326,13 @@ def test_controller_close_wins_atomic_admission_race(
         provider.calls[0][callback_name](payload)
 
     thread = threading.Thread(target=worker)
-    gate = getattr(controller, "lifecycle_lock", nullcontext())
-    with gate:
+    with coordinator.admission_lock:
         thread.start()
         assert ready.wait(1)
         go.set()
         time.sleep(0.05)
         assert controller.close(2)
+        coordinator.close()
     thread.join(1)
 
     assert not thread.is_alive()

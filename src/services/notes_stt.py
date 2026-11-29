@@ -95,20 +95,22 @@ class NotesSttCoordinator:
 
     def _provider_success(self, request_id, text):
         with self.admission_lock:
-            with self.controller.lifecycle_lock:
-                item = self._claim_terminal(request_id, "succeeded")
-                if item is None:
-                    return
-                self.dispatch_ui(lambda: self._apply_success(item, text))
+            item = self._claim_terminal(request_id, "succeeded")
+            if item is None:
+                return
+            if not self.dispatch_ui(lambda: self._apply_success(item, text)):
+                with self._lock:
+                    item.state = "closed"
 
     def _provider_error(self, request_id, error):
         with self.admission_lock:
-            with self.controller.lifecycle_lock:
-                item = self._claim_terminal(request_id, "failed")
-                if item is None:
-                    return
-                message = str(error) or type(error).__name__
-                self.dispatch_ui(lambda: self._apply_error(item, message))
+            item = self._claim_terminal(request_id, "failed")
+            if item is None:
+                return
+            message = str(error) or type(error).__name__
+            if not self.dispatch_ui(lambda: self._apply_error(item, message)):
+                with self._lock:
+                    item.state = "closed"
 
     def _apply_success(self, item, text):
         if self._closed or self.controller.closed:

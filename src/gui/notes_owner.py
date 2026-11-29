@@ -20,6 +20,7 @@ class NotesOwner:
         self.bridge = bridge
         self.writer = self.controller = self.surface = None
         self.stt = None
+        self.stt_dispatcher = None
         self.notes_recorder = None
         self.failure = None
         self.warning = NativeWarning()
@@ -63,16 +64,18 @@ class NotesOwner:
             owner.surface = StickyNotes.__new__(StickyNotes)
             StickyNotes.__init__(owner.surface, root, owner.controller, bridge)
             if hasattr(owner.surface, "record_button"):
+                from src.gui.notes_ui_dispatcher import NotesUiDispatcher
                 from src.services.notes_stt import NotesSttCoordinator
                 if recorder_factory is None:
                     from src.utils.AudioRecorder import AudioRecorder
                     recorder_factory = AudioRecorder
+                owner.stt_dispatcher = NotesUiDispatcher(root)
                 owner.notes_recorder = recorder_factory(
                     output_folder=str((owner.directory / "recordings").resolve())
                 )
                 owner.stt = NotesSttCoordinator(
                     owner.controller,
-                    lambda callback: root.after(0, callback),
+                    owner.stt_dispatcher.submit,
                     owner.notes_recorder,
                     transcribe_fn=transcribe_fn,
                     permission_fn=stt_permission_fn or (lambda: False),
@@ -234,6 +237,8 @@ class NotesOwner:
     def _cleanup_partial(self):
         if self.stt is not None:
             self.stt.close()
+        if self.stt_dispatcher is not None:
+            self.stt_dispatcher.close()
         if self.surface is not None:
             self.surface._closing = True
             self.bridge.unregister(self.surface)
@@ -287,10 +292,16 @@ class NotesOwner:
 
     def close(self):
         if self.ready:
-            if not self.surface.close():
-                return False
-            if self.stt is not None:
-                self.stt.close()
+            if self.stt is None:
+                if not self.surface.close():
+                    return False
+            else:
+                with self.stt.admission_lock:
+                    if not self.surface.close():
+                        return False
+                    self.stt.close()
+                    if self.stt_dispatcher is not None:
+                        self.stt_dispatcher.close()
         else:
             self._cleanup_partial()
         self.warning.close()
