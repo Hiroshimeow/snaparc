@@ -397,7 +397,7 @@ raise SystemExit(91)
     timed_out = None
     try:
         with pytest.raises(subprocess.TimeoutExpired) as caught:
-            process.communicate(timeout=.35)
+            process.communicate(timeout=2.0)
         timed_out = caught.value
         assert process.poll() is None, "Unsafe dirty failure returned from containment"
     finally:
