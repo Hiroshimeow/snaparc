@@ -152,6 +152,107 @@ def test_table_uses_native_font_measurement_for_vietnamese_combining_marks(text_
     assert text.get(table_range[0], table_range[1]) == source
 
 
+def test_table_overlay_aligns_native_columns_without_changing_source_indices(text_window):
+    root, text = text_window
+    source = (
+        "| Tên | Điểm |\n"
+        "| --- | ---: |\n"
+        "| Á | 10 |\n"
+        "| a\u0301 | 11 |\n"
+        "| Thành phố Hồ Chí Minh | 100 |"
+    )
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    document = parse_markdown(source)
+    table = document.of_kind("table")[0]
+    root.update()
+
+    window._apply_markdown_document(1, source, document)
+    root.update_idletasks()
+
+    overlays = getattr(text, "_md_table_windows", [])
+    assert len(overlays) == 1
+    frame = overlays[0]
+    data_cells = [
+        child for child in frame.winfo_children()
+        if getattr(child, "_md_table_cell", False)
+    ]
+    by_column = {}
+    for cell in data_cells:
+        by_column.setdefault(int(cell.grid_info()["column"]), []).append(cell)
+
+    assert sorted(by_column) == [0, 1]
+    assert all(len({cell.winfo_x() for cell in cells}) == 1 for cells in by_column.values())
+
+    start = f"1.0 + {table.start} chars"
+    end = f"1.0 + {table.end} chars"
+    assert text.get(start, end) == source
+    text.tag_add("sel", start, end)
+    assert text.get("sel.first", "sel.last") == source
+    assert text.index(end) == f"{source.count(chr(10)) + 1}.{len(source.rsplit(chr(10), 1)[-1])}"
+
+
+def test_table_overlay_tracks_text_viewport_without_mutating_source(text_window):
+    root, text = text_window
+    table_source = (
+        "| Tên | Điểm |\n"
+        "| --- | ---: |\n"
+        "| Thành phố Hồ Chí Minh | 100 |"
+    )
+    source = table_source + "\n" + "\n".join(f"tail {index}" for index in range(120))
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    root.update()
+
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update_idletasks()
+    frame = text._md_table_windows[0]
+    assert frame.winfo_ismapped()
+
+    text.yview_moveto(1.0)
+    root.update_idletasks()
+    window._refresh_markdown_table_overlays()
+    root.update_idletasks()
+    assert not frame.winfo_ismapped()
+
+    text.yview_moveto(0.0)
+    root.update_idletasks()
+    window._refresh_markdown_table_overlays()
+    root.update_idletasks()
+    assert frame.winfo_ismapped()
+    assert text.get("1.0", "end-1c") == source
+
+
+def test_table_overlay_created_offscreen_then_appears_when_scrolled_into_view(text_window):
+    root, text = text_window
+    source = (
+        "| Tên | Điểm |\n"
+        "| --- | ---: |\n"
+        "| Thành phố Hồ Chí Minh | 100 |\n"
+        + "\n".join(f"tail {index}" for index in range(120))
+    )
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    root.update()
+    text.yview_moveto(1.0)
+    root.update_idletasks()
+
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update_idletasks()
+
+    overlays = getattr(text, "_md_table_windows", [])
+    assert len(overlays) == 1
+    frame = overlays[0]
+    assert not frame.winfo_ismapped()
+
+    text.yview_moveto(0.0)
+    root.update_idletasks()
+    window._refresh_markdown_table_overlays()
+    root.update_idletasks()
+    assert frame.winfo_ismapped()
+    assert text.get("1.0", "end-1c") == source
+
+
 def test_theme_refresh_reconfigures_markdown_palette(text_window):
     root, text = text_window
     window = _window_for_text(root, text, "dark")

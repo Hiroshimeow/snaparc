@@ -486,7 +486,7 @@ class FloatingWindow:
             font=("Arial", 12),
             bd=0,
             highlightthickness=0,
-            yscrollcommand=self.scrollbar.set,
+            yscrollcommand=self._on_text_scroll,
             relief=tk.FLAT,
         )
         self.textbox.insert(tk.END, self.ans)
@@ -1322,6 +1322,7 @@ class FloatingWindow:
                         f"1.0 + {marker_end} chars",
                     )
 
+        self._render_markdown_table_overlays(document)
         self.textbox._md_has_tags = document.has_formatting
         if selection:
             self.textbox.tag_remove("sel", "1.0", tk.END)
@@ -1333,6 +1334,113 @@ class FloatingWindow:
             except tk.TclError:
                 pass
         return True
+
+    def _clear_markdown_table_overlays(self):
+        for frame in getattr(self.textbox, "_md_table_windows", ()):
+            try:
+                frame.destroy()
+            except tk.TclError:
+                pass
+        self.textbox._md_table_windows = []
+
+    def _render_markdown_table_overlays(self, document):
+        """Overlay native table grids without inserting widgets into Text indices."""
+        self._clear_markdown_table_overlays()
+        table_spans = document.of_kind("table")
+        if not table_spans:
+            return
+
+        self.textbox.update_idletasks()
+        table_font = self.textbox.tag_cget("table", "font")
+        dark = getattr(self, "theme_name", "dark") == "dark"
+        bg = "#202020" if dark else "#F6F6F6"
+        fg = self.theme.get("text_fg", "#E6E6E6")
+
+        for span in table_spans:
+            table = span.value
+            rows = getattr(table, "rows", ())
+            alignments = getattr(table, "alignments", ())
+            if not rows:
+                continue
+            start_index = f"1.0 + {span.start} chars"
+            bbox = self.textbox.bbox(start_index)
+            frame = tk.Frame(
+                self.textbox,
+                bg=bg,
+                bd=0,
+                highlightthickness=0,
+                takefocus=0,
+            )
+            column_count = max(len(row) for row in rows)
+            for row_index, row in enumerate(rows):
+                grid_row = row_index if row_index == 0 else row_index + 1
+                for column_index, cell_text in enumerate(row):
+                    alignment = (
+                        alignments[column_index]
+                        if column_index < len(alignments)
+                        else "left"
+                    )
+                    anchor = {"left": "w", "center": "center", "right": "e"}[alignment]
+                    cell = tk.Label(
+                        frame,
+                        text=cell_text,
+                        bg=bg,
+                        fg=fg,
+                        font=table_font,
+                        anchor=anchor,
+                        justify=alignment,
+                        padx=5,
+                        pady=0,
+                        bd=0,
+                        takefocus=0,
+                    )
+                    cell._md_table_cell = True
+                    cell.grid(
+                        row=grid_row,
+                        column=column_index,
+                        sticky="ew",
+                    )
+                    cell.bind("<Button-1>", lambda _event: self.textbox.focus_set())
+                frame.grid_rowconfigure(grid_row, weight=0)
+                if row_index == 0:
+                    separator = tk.Frame(frame, bg=fg, height=1, bd=0)
+                    separator.grid(
+                        row=1,
+                        column=0,
+                        columnspan=column_count,
+                        sticky="ew",
+                        pady=4,
+                    )
+                    frame.grid_rowconfigure(1, weight=0)
+            for column_index in range(column_count):
+                frame.grid_columnconfigure(column_index, weight=1)
+            frame.update_idletasks()
+            frame._md_source_start = span.start
+            if bbox:
+                x, y, _width, _height = bbox
+                frame.place(x=x, y=y)
+                frame.lift()
+            self.textbox._md_table_windows.append(frame)
+
+    def _refresh_markdown_table_overlays(self):
+        for frame in getattr(self.textbox, "_md_table_windows", ()):
+            start = getattr(frame, "_md_source_start", None)
+            if start is None:
+                continue
+            bbox = self.textbox.bbox(f"1.0 + {start} chars")
+            if not bbox:
+                frame.place_forget()
+                continue
+            x, y, _width, _height = bbox
+            frame.place(x=x, y=y)
+            frame.lift()
+
+    def _on_text_scroll(self, first, last):
+        self.scrollbar.set(first, last)
+        try:
+            self.win.after_idle(self._refresh_markdown_table_overlays)
+        except tk.TclError:
+            pass
 
     # --- ADD CTRL+N HANDLER ---
     def _save_prompt_to_toml(self, key, new_value):
