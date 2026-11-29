@@ -124,13 +124,18 @@ class _Stream:
 
 class NotesWriter:
     """One serial worker, independent coalescing and barriers per stream."""
-    def __init__(self, save, *, metadata_save=None):
+    def __init__(self, save, *, metadata_save=None, recovery_save=None):
         self._cv = threading.Condition()
         self._ready = []
         self._closed = False
         self._content = _Stream(self, save)
         self.metadata = _Stream(self, metadata_save) if metadata_save is not None else None
-        self._streams = [self._content] + ([self.metadata] if self.metadata is not None else [])
+        self.recovery = _Stream(self, recovery_save) if recovery_save is not None else None
+        self._streams = [
+            self._content,
+            *([self.metadata] if self.metadata is not None else []),
+            *([self.recovery] if self.recovery is not None else []),
+        ]
         self._thread = threading.Thread(target=self._run, name="StickyNotesWriter", daemon=True)
         self._thread.start()
 
