@@ -28,10 +28,19 @@ def attached_owner(*, corrupt=False, surface_failure=False, join_allowed=True,
         def load(self):
             return {"fixture": "metadata"}
 
+    class RecoveryStore:
+        def __init__(self, directory):
+            self.directory = directory
+        def save(self, snapshot):
+            raise AssertionError("AST compatibility test does not persist recovery snapshots")
+        def discover(self):
+            return []
+
     class Writer:
-        def __init__(self, save, *, metadata_save):
+        def __init__(self, save, *, metadata_save, recovery_save=None):
             self.closed = False
             self.close_calls = 0
+            self.recovery = None
             state.writers.append(self)
         def close(self):
             self.close_calls += 1
@@ -55,6 +64,7 @@ def attached_owner(*, corrupt=False, surface_failure=False, join_allowed=True,
     if destroy_failure:
         tk.fail_once("destroy.before")
     ns = {"tk": tk, "time": SimpleNamespace(monotonic=lambda: 0),
+          "Path": Path, "RecoverySnapshotStore": RecoveryStore,
           "NativeWarning": FakeWarning, "NotesStore": Content,
           "NotesMetadataStore": Metadata, "NotesWriter": Writer,
           "NotesController": Controller, "StickyNotes": Surface}

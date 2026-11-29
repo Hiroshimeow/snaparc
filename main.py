@@ -17,6 +17,13 @@ from src.platform.win32_tray import Icon, Menu, MenuItem
 from src.core.event_bus import AppEventBus
 from src.core.memory_guard import MemoryGuard
 from src.core.model_state import ModelStateStore
+from src.core.notes_emergency import (
+    CatastrophicNotesOutcome,
+    RecoverySnapshotStore,
+    attach_catastrophic_outcome,
+    contain_catastrophic_failure,
+    pop_recovery_snapshot_argument,
+)
 from src.gui.FloatingWindow import FLOAT_WINDOW_LIST, show_floating_window
 from src.gui.corner_bridge import CornerBridge
 from src.gui.corner_warning import CornerWarningSurface
@@ -1557,6 +1564,49 @@ class ScreenshotApp:
         finally:
             self._exit_pending = False
 
+    def prepare_catastrophic_notes_failure(self, error):
+        notes = getattr(self, "_sticky_notes", None)
+        if notes is None:
+            outcome = CatastrophicNotesOutcome(
+                dirty=False,
+                snapshot_verified=False,
+                latest_verified=True,
+                snapshot_path=None,
+                content_revision=0,
+                metadata_revision=0,
+                error=None,
+            )
+        else:
+            try:
+                outcome = notes.capture_catastrophic_snapshot()
+            except BaseException as capture_error:
+                controller = getattr(notes, "controller", None)
+                outcome = CatastrophicNotesOutcome(
+                    dirty=True,
+                    snapshot_verified=False,
+                    latest_verified=False,
+                    snapshot_path=None,
+                    content_revision=getattr(controller, "revision", 0),
+                    metadata_revision=getattr(controller, "metadata_revision", 0),
+                    error=str(capture_error) or type(capture_error).__name__,
+                )
+        attach_catastrophic_outcome(error, outcome)
+        return outcome
+
+    def retry_catastrophic_notes_snapshot(self):
+        notes = getattr(self, "_sticky_notes", None)
+        if notes is None:
+            return CatastrophicNotesOutcome(
+                dirty=False,
+                snapshot_verified=False,
+                latest_verified=True,
+                snapshot_path=None,
+                content_revision=0,
+                metadata_revision=0,
+                error=None,
+            )
+        return notes.capture_catastrophic_snapshot()
+
     def _close_notes(self):
         notes = getattr(self, "_sticky_notes", None)
         if notes is None:
@@ -1978,6 +2028,36 @@ def _restart_process():
     os.execv(sys.executable, args)
 
 
+def _import_requested_notes_snapshot():
+    requested = pop_recovery_snapshot_argument(sys.argv)
+    if requested is None:
+        return None
+    store = RecoverySnapshotStore(os.path.join(BASE_DIR, "data", "sticky_notes"))
+    result = store.import_snapshot(requested)
+    print("Sticky Notes recovery snapshot imported explicitly:", result.snapshot)
+    if result.notes_backup is not None:
+        print("Previous Notes content retained at:", result.notes_backup)
+    if result.metadata_backup is not None:
+        print("Previous Notes metadata retained at:", result.metadata_backup)
+    return result
+
+
+def _run_application_entrypoint():
+    _import_requested_notes_snapshot()
+    app = ScreenshotApp()
+    try:
+        status = app.run()
+    except BaseException as error:
+        app.prepare_catastrophic_notes_failure(error)
+        contain_catastrophic_failure(app, error)
+        raise
+    del app
+    if status == "restart":
+        time.sleep(0.5)
+        _restart_process()
+    return status
+
+
 if __name__ == "__main__":
     if "--snaparc-release-smoke" in sys.argv:
         sys.argv.remove("--snaparc-release-smoke")
@@ -1988,9 +2068,4 @@ if __name__ == "__main__":
         from src.gui.screenshot_chat.webview_app import main as run_chat_child
         run_chat_child()
         sys.exit(0)
-    app = ScreenshotApp()
-    status = app.run()
-    del app
-    if status == "restart":
-        time.sleep(0.5)
-        _restart_process()
+    _run_application_entrypoint()
