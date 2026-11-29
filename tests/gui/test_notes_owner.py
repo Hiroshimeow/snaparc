@@ -156,6 +156,157 @@ def test_owner_close_failure_releases_admission_without_closing_stt():
     owner.stt.admission_lock.release()
 
 
+def test_queued_success_discarded_by_owner_close_is_not_false_success(tmp_path):
+    import threading
+
+    class FakeRecorder:
+        def __init__(self, output_folder):
+            self.output_folder = output_folder
+            self.is_recording = False
+
+    calls = []
+    def transcribe(path, success, error):
+        calls.append((success, error))
+        return True
+
+    root = tk.Tk()
+    root.withdraw()
+    bridge = SimpleNamespace(register=lambda *a, **kw: None, unregister=lambda *a: None)
+    owner = None
+    try:
+        owner = NotesOwner.attach(
+            root,
+            bridge,
+            tmp_path,
+            stt_permission_fn=lambda: True,
+            transcribe_fn=transcribe,
+            recorder_factory=FakeRecorder,
+        )
+        target = owner.surface._active()["id"]
+        request_id = owner.stt.submit(target, tmp_path / "queued.wav")
+
+        thread = threading.Thread(target=lambda: calls[0][0]("queued success"))
+        thread.start()
+        thread.join(1)
+        assert not thread.is_alive()
+        assert len(owner.stt_dispatcher._queue) == 1
+        assert owner.controller._find(owner.controller.document, target)["text"] == ""
+        assert owner.stt.request_state(request_id) != "succeeded"
+
+        assert owner.close() is True
+
+        assert len(owner.stt_dispatcher._queue) == 0
+        assert owner.controller._find(owner.controller.document, target)["text"] == ""
+        assert owner.stt.request_state(request_id) == "closed"
+    finally:
+        if owner is not None and not owner.controller.closed:
+            owner.close()
+        if getattr(root, "_notes_owner", None) is not None:
+            del root._notes_owner
+        root.destroy()
+
+
+def test_queued_success_applied_before_close_preserves_succeeded(tmp_path):
+    import threading
+    import time
+
+    class FakeRecorder:
+        def __init__(self, output_folder):
+            self.output_folder = output_folder
+            self.is_recording = False
+
+    calls = []
+    def transcribe(path, success, error):
+        calls.append((success, error))
+        return True
+
+    root = tk.Tk()
+    root.withdraw()
+    bridge = SimpleNamespace(register=lambda *a, **kw: None, unregister=lambda *a: None)
+    owner = None
+    try:
+        owner = NotesOwner.attach(
+            root,
+            bridge,
+            tmp_path,
+            stt_permission_fn=lambda: True,
+            transcribe_fn=transcribe,
+            recorder_factory=FakeRecorder,
+        )
+        target = owner.surface._active()["id"]
+        request_id = owner.stt.submit(target, tmp_path / "applied.wav")
+        thread = threading.Thread(target=lambda: calls[0][0]("applied success"))
+        thread.start()
+        thread.join(1)
+        assert not thread.is_alive()
+
+        deadline = time.monotonic() + 1.0
+        while owner.stt.request_state(request_id) != "succeeded" and time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.005)
+
+        assert owner.controller._find(owner.controller.document, target)["text"] == "applied success"
+        assert owner.stt.request_state(request_id) == "succeeded"
+        assert owner.close() is True
+        assert owner.stt.request_state(request_id) == "succeeded"
+    finally:
+        if owner is not None and not owner.controller.closed:
+            owner.close()
+        if getattr(root, "_notes_owner", None) is not None:
+            del root._notes_owner
+        root.destroy()
+
+
+def test_queued_error_discarded_by_owner_close_becomes_closed_without_error_ui(tmp_path):
+    import threading
+
+    class FakeRecorder:
+        def __init__(self, output_folder):
+            self.output_folder = output_folder
+            self.is_recording = False
+
+    calls = []
+    def transcribe(path, success, error):
+        calls.append((success, error))
+        return True
+
+    root = tk.Tk()
+    root.withdraw()
+    bridge = SimpleNamespace(register=lambda *a, **kw: None, unregister=lambda *a: None)
+    owner = None
+    try:
+        owner = NotesOwner.attach(
+            root,
+            bridge,
+            tmp_path,
+            stt_permission_fn=lambda: True,
+            transcribe_fn=transcribe,
+            recorder_factory=FakeRecorder,
+        )
+        target = owner.surface._active()["id"]
+        request_id = owner.stt.submit(target, tmp_path / "error.wav")
+        before = owner.surface.status.get()
+
+        thread = threading.Thread(target=lambda: calls[0][1](RuntimeError("queued error")))
+        thread.start()
+        thread.join(1)
+        assert not thread.is_alive()
+        assert len(owner.stt_dispatcher._queue) == 1
+        assert owner.stt.request_state(request_id) != "failed"
+
+        assert owner.close() is True
+
+        assert owner.stt.request_state(request_id) == "closed"
+        assert owner.surface.status.get() == before
+        assert owner.controller._find(owner.controller.document, target)["text"] == ""
+    finally:
+        if owner is not None and not owner.controller.closed:
+            owner.close()
+        if getattr(root, "_notes_owner", None) is not None:
+            del root._notes_owner
+        root.destroy()
+
+
 def test_real_tk_provider_callback_vs_owner_close_is_bounded(tmp_path):
     import threading
     import time

@@ -95,7 +95,7 @@ class NotesSttCoordinator:
 
     def _provider_success(self, request_id, text):
         with self.admission_lock:
-            item = self._claim_terminal(request_id, "succeeded")
+            item = self._claim_terminal(request_id, "queued_success")
             if item is None:
                 return
             if not self.dispatch_ui(lambda: self._apply_success(item, text)):
@@ -104,7 +104,7 @@ class NotesSttCoordinator:
 
     def _provider_error(self, request_id, error):
         with self.admission_lock:
-            item = self._claim_terminal(request_id, "failed")
+            item = self._claim_terminal(request_id, "queued_error")
             if item is None:
                 return
             message = str(error) or type(error).__name__
@@ -124,6 +124,8 @@ class NotesSttCoordinator:
                 item.state = "failed"
             self._set_status(f"Notes STT error: {exc}")
             return
+        with self._lock:
+            item.state = "succeeded"
         self._set_status("Notes")
         try:
             self.note_updated_fn(item.note_id)
@@ -135,6 +137,8 @@ class NotesSttCoordinator:
             with self._lock:
                 item.state = "closed"
             return
+        with self._lock:
+            item.state = "failed"
         self._set_status(f"Notes STT error: {message}")
 
     def toggle_recording(self, note_id):
@@ -175,7 +179,7 @@ class NotesSttCoordinator:
                     return
                 self._closed = True
                 for item in self._requests.values():
-                    if item.state == "pending":
+                    if item.state in {"pending", "queued_success", "queued_error"}:
                         item.state = "closed"
         self._record_target = None
         if getattr(self.recorder, "is_recording", False):
