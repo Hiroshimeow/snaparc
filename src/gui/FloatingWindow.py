@@ -11,6 +11,7 @@ from src.utils.DataPacket import DataPacket
 from src.platform.corner_placement import clamp_native_window
 from src.plugins.snap_history import SnapHistoryManager
 from src.utils.prompt_store import save_prompt_to_toml
+from src.gui.markdown_core import parse_markdown
 
 # Chat-in-Workspace and legacy ChatUI have been removed in v1.1 in favor of the unified Chat Screen (Ctrl+Shift+Alt+X).
 WORKSPACE_UI_AVAILABLE = False
@@ -216,7 +217,11 @@ class FloatingWindow:
         self.get_audio_stt_state_callback = getattr(
             packet, "get_audio_stt_state_callback", None
         )
-        self._markdown_tags = ("bold", "italic", "h1", "h2", "h3", "code_block", "hidden")
+        self._markdown_tags = (
+            "bold", "italic", "h1", "h2", "h3", "inline_code", "code_block",
+            "blockquote", "list", "table", "hr", "link", "hidden",
+        )
+        self._markdown_revision = 0
 
         self.config = ConfigManager.load_config()
         self.theme_name = self.config.get("theme", ConfigManager.DEFAULT_CONFIG["theme"])
@@ -1046,6 +1051,7 @@ class FloatingWindow:
             fg=self.theme["text_fg"],
             insertbackground=self.theme["text_fg"],
         )
+        self._setup_tags(force=True)
         self.scrollbar.configure(
             bg=self.theme["scrollbar_bg"],
             activebackground=self.theme["active_bg"],
@@ -1160,216 +1166,173 @@ class FloatingWindow:
         self.current_model_name = model_name or "Unknown"
         self._update_info_label()
 
-    def _setup_tags(self):
-        """Initializes tags for markdown rendering."""
-        # Try to use a nice monospace font for code
+    def _setup_tags(self, force=False):
+        """Configure native Tk tags for source-preserving Markdown rendering."""
+        if getattr(self.textbox, "_md_tags_ready", False) and not force:
+            return
         try:
-            code_font = tkfont.Font(family="Consolas", size=11)
+            base_font = tkfont.nametofont("TkDefaultFont")
+            base_size = int(base_font.cget("size"))
+            bold_font = base_font.copy()
+            bold_font.configure(weight="bold")
+            italic_font = base_font.copy()
+            italic_font.configure(slant="italic")
+            h1_font = base_font.copy()
+            h1_font.configure(size=max(base_size + 6, 17), weight="bold")
+            h2_font = base_font.copy()
+            h2_font.configure(size=max(base_size + 4, 15), weight="bold")
+            h3_font = base_font.copy()
+            h3_font.configure(size=max(base_size + 2, 13), weight="bold")
+            code_font = tkfont.Font(family="Consolas", size=base_size)
         except Exception:
-            try:
-                code_font = tkfont.Font(family="Courier", size=11)
-            except Exception:
-                code_font = ("monospace", 11)
+            bold_font = ("Arial", 12, "bold")
+            italic_font = ("Arial", 12, "italic")
+            h1_font = ("Arial", 18, "bold")
+            h2_font = ("Arial", 16, "bold")
+            h3_font = ("Arial", 14, "bold")
+            code_font = ("Consolas", 11)
 
-        # Basic formatting
+        dark = getattr(self, "theme_name", "dark") == "dark"
+        palette = {
+            "accent": "#D16969" if dark else "#8B1A1A",
+            "bold": "#569CD6" if dark else "#005A9C",
+            "italic": "#CE9178" if dark else "#A31515",
+            "code_bg": "#1E1E1E" if dark else "#F3F3F3",
+            "code_fg": "#D4D4D4" if dark else "#202020",
+            "inline_bg": "#303030" if dark else "#EEEEEE",
+            "quote": "#A0A0A0" if dark else "#555555",
+            "link": "#7FB4FF" if dark else "#005BBB",
+            "table_bg": "#202020" if dark else "#F6F6F6",
+            "hr": "#777777" if dark else "#888888",
+        }
+        self.textbox.tag_configure("bold", font=bold_font, foreground=palette["bold"])
+        self.textbox.tag_configure("italic", font=italic_font, foreground=palette["italic"])
         self.textbox.tag_configure(
-            "bold", font=("Arial", 12, "bold"), foreground="#569CD6"
-        )
+            "h1", font=h1_font, foreground=palette["accent"], spacing1=10, spacing3=5)
         self.textbox.tag_configure(
-            "italic", font=("Arial", 12, "italic"), foreground="#CE9178"
-        )
-
-        # Headings
+            "h2", font=h2_font, foreground=palette["accent"], spacing1=8, spacing3=4)
         self.textbox.tag_configure(
-            "h1",
-            font=("Arial", 18, "bold"),
-            foreground="#D16969",
-            spacing1=10,
-            spacing3=5,
-        )
+            "h3", font=h3_font, foreground=palette["accent"], spacing1=6, spacing3=3)
         self.textbox.tag_configure(
-            "h2",
-            font=("Arial", 16, "bold"),
-            foreground="#D16969",
-            spacing1=8,
-            spacing3=4,
-        )
+            "inline_code", font=code_font, background=palette["inline_bg"])
         self.textbox.tag_configure(
-            "h3",
-            font=("Arial", 14, "bold"),
-            foreground="#D16969",
-            spacing1=6,
-            spacing3=3,
-        )
-
-        # Code blocks
+            "code_block", font=code_font, background=palette["code_bg"],
+            foreground=palette["code_fg"], spacing1=5, spacing3=5,
+            lmargin1=10, lmargin2=10)
         self.textbox.tag_configure(
-            "code_block",
-            font=code_font,
-            background="#1E1E1E",
-            foreground="#D4D4D4",
-            spacing1=5,
-            spacing3=5,
-            lmargin1=10,
-            lmargin2=10,
-        )
-
-        # Hidden tag for markdown symbols
+            "blockquote", foreground=palette["quote"], lmargin1=12, lmargin2=12)
+        self.textbox.tag_configure("list", lmargin1=12, lmargin2=24)
+        self.textbox.tag_configure(
+            "table", font=code_font, background=palette["table_bg"],
+            lmargin1=6, lmargin2=6, spacing1=2, spacing3=2)
+        self.textbox.tag_configure("hr", foreground=palette["hr"])
+        self.textbox.tag_configure(
+            "link", foreground=palette["link"], underline=True)
         self.textbox.tag_configure("hidden", elide=True)
-        self.textbox._md_has_tags = False
+        for frame in getattr(self.textbox, "_md_table_windows", ()):
+            try:
+                frame.configure(bg=palette["table_bg"])
+                for child in frame.winfo_children():
+                    child.configure(
+                        bg=palette["table_bg"],
+                        fg=self.theme.get("text_fg", "#E6E6E6"),
+                    )
+            except tk.TclError:
+                pass
+        self.textbox._md_tags_ready = True
+        if not hasattr(self.textbox, "_md_has_tags"):
+            self.textbox._md_has_tags = False
 
     def _parse_markdown(self):
-        """Schedules markdown parsing to avoid blocking the main thread."""
-        if hasattr(self.textbox, "_md_timer") and self.textbox._md_timer is not None:
-            self.win.after_cancel(self.textbox._md_timer)
-        self.textbox._md_timer = self.win.after(60, self._do_parse_markdown)
+        """Debounce one pure-Python parse for the latest immutable snapshot."""
+        timer = getattr(self.textbox, "_md_timer", None)
+        if timer is not None:
+            try:
+                self.win.after_cancel(timer)
+            except Exception:
+                pass
+        self._markdown_revision = getattr(self, "_markdown_revision", 0) + 1
+        revision = self._markdown_revision
+        snapshot = self.textbox.get("1.0", "end-1c")
+        self.textbox._md_timer = self.win.after(
+            60, self._do_parse_markdown, revision, snapshot)
 
     def _text_needs_markdown(self, text):
-        if not text:
-            return False
-        return any(marker in text for marker in ("```", "**", "*", "\n#", "\n##", "\n###")) or text.startswith(("# ", "## ", "### "))
+        return parse_markdown(text or "").has_formatting
 
-    def _do_parse_markdown(self):
-        """Parses markdown-like syntax in the textbox and applies tags."""
+    def _do_parse_markdown(self, revision=None, snapshot=None):
+        """Parse exactly one immutable snapshot and apply only if still current."""
         if not self.textbox.winfo_exists():
             return
-        self.textbox._md_timer = None
-        current_text = self.textbox.get("1.0", "end-1c")
-        needs_markdown = self._text_needs_markdown(current_text)
-        
-        self.textbox.config(state=tk.NORMAL)
-
-        if getattr(self.textbox, "_md_has_tags", False) or needs_markdown:
-            for tag in self._markdown_tags:
-                self.textbox.tag_remove(tag, "1.0", tk.END)
-        if not needs_markdown:
-            self.textbox._md_has_tags = False
+        if revision is None:
+            revision = getattr(self, "_markdown_revision", 0)
+        if snapshot is None:
+            snapshot = self.textbox.get("1.0", "end-1c")
+        if revision != getattr(self, "_markdown_revision", revision):
             return
+        if self.textbox.get("1.0", "end-1c") != snapshot:
+            return
+        self.textbox._md_timer = None
+        document = parse_markdown(snapshot)
+        self._apply_markdown_document(revision, snapshot, document)
 
-        # 1. Code Blocks (```block```)
-        start = "1.0"
-        while True:
-            start = self.textbox.search(r"```", start, stopindex=tk.END, regexp=True)
-            if not start:
-                break
-            end_marker = self.textbox.search(
-                r"```", f"{start} + 3 chars", stopindex=tk.END, regexp=True
-            )
-            if not end_marker:
-                break
+    def _apply_markdown_document(self, revision, snapshot, document):
+        """Apply precomputed source ranges without mutating the Text content."""
+        if revision != getattr(self, "_markdown_revision", revision):
+            return False
+        if not self.textbox.winfo_exists():
+            return False
+        if self.textbox.get("1.0", "end-1c") != snapshot:
+            return False
 
-            real_end = f"{end_marker} + 3 chars"
-            self.textbox.tag_add("code_block", start, real_end)
-            self.textbox.tag_add("hidden", start, f"{start} + 3 chars")
-            self.textbox.tag_add("hidden", end_marker, real_end)
-            start = real_end
+        self._setup_tags()
+        selection = tuple(self.textbox.tag_ranges("sel"))
+        view = self.textbox.yview()
+        for tag in self._markdown_tags:
+            self.textbox.tag_remove(tag, "1.0", tk.END)
 
-        # 2. Headings (# Heading)
-        for i in range(3, 0, -1):
-            pattern = r"^" + "#" * i + r"\s+"
-            start = "1.0"
-            while True:
-                start = self.textbox.search(
-                    pattern, start, stopindex=tk.END, regexp=True
+        tag_for_kind = {
+            "h1": "h1",
+            "h2": "h2",
+            "h3": "h3",
+            "bold": "bold",
+            "italic": "italic",
+            "inline_code": "inline_code",
+            "code_block": "code_block",
+            "blockquote": "blockquote",
+            "ordered_list": "list",
+            "unordered_list": "list",
+            "table": "table",
+            "hr": "hr",
+            "link": "link",
+        }
+        for span in document.format_spans:
+            tag = tag_for_kind.get(span.kind)
+            if tag is not None and span.end > span.start:
+                self.textbox.tag_add(
+                    tag,
+                    f"1.0 + {span.start} chars",
+                    f"1.0 + {span.end} chars",
                 )
-                if not start:
-                    break
-
-                # Check if it's at line start and not in code block
-                if self.textbox.index(f"{start} linestart") == self.textbox.index(
-                    start
-                ) and "code_block" not in self.textbox.tag_names(start):
-                    line_end = self.textbox.index(f"{start} lineend")
-                    self.textbox.tag_add(f"h{i}", start, line_end)
-                    # Hide the # symbols
-                    hash_match = self.textbox.search(
-                        r"#+\s+", start, stopindex=line_end, regexp=True
+            for marker_start, marker_end in span.marker_ranges:
+                if marker_end > marker_start:
+                    self.textbox.tag_add(
+                        "hidden",
+                        f"1.0 + {marker_start} chars",
+                        f"1.0 + {marker_end} chars",
                     )
-                    if hash_match:
-                        # Find end of hashes
-                        hash_end = self.textbox.search(
-                            r"\s+", start, stopindex=line_end, regexp=True
-                        )
-                        if hash_end:
-                            # Hide until text starts
-                            text_start = self.textbox.search(
-                                r"\S", hash_end, stopindex=line_end, regexp=True
-                            )
-                            if text_start:
-                                self.textbox.tag_add("hidden", start, text_start)
-                    start = line_end
-                else:
-                    start = f"{start} + 1 char"
 
-        # 3. Bold (**text**)
-        start = "1.0"
-        while True:
-            start = self.textbox.search(r"\*\*", start, stopindex=tk.END, regexp=True)
-            if not start:
-                break
-
-            if "code_block" in self.textbox.tag_names(start):
-                start = f"{start} + 2 chars"
-                continue
-
-            end = self.textbox.search(
-                r"\*\*", f"{start} + 2 chars", stopindex=tk.END, regexp=True
-            )
-            if not end:
-                break
-
-            self.textbox.tag_add("bold", start, f"{end} + 2 chars")
-            self.textbox.tag_add("hidden", start, f"{start} + 2 chars")
-            self.textbox.tag_add("hidden", end, f"{end} + 2 chars")
-            start = f"{end} + 2 chars"
-
-        # 4. Italic (*text*)
-        start = "1.0"
-        while True:
-            # Match single * but avoid double ** or already tagged bold/code
-            start = self.textbox.search(r"\*", start, stopindex=tk.END, regexp=True)
-            if not start:
-                break
-
-            # Check if it's a double **
-            next_char = self.textbox.get(f"{start} + 1 char")
-            if next_char == "*":
-                start = f"{start} + 2 chars"
-                continue
-
-            current_tags = self.textbox.tag_names(start)
-            if (
-                "code_block" in current_tags
-                or "bold" in current_tags
-                or "hidden" in current_tags
-            ):
-                start = f"{start} + 1 char"
-                continue
-
-            # Look for closing *
-            end = None
-            search_from = f"{start} + 1 char"
-            while True:
-                candidate = self.textbox.search(
-                    r"\*", search_from, stopindex=tk.END, regexp=True
-                )
-                if not candidate:
-                    break
-                # Check it's not part of **
-                prev_char = self.textbox.get(f"{candidate} - 1 char")
-                next_char = self.textbox.get(f"{candidate} + 1 char")
-                if prev_char != "*" and next_char != "*":
-                    end = candidate
-                    break
-                search_from = f"{candidate} + 1 char"
-            if not end:
-                break
-
-            self.textbox.tag_add("italic", start, f"{end} + 1 char")
-            self.textbox.tag_add("hidden", start, f"{start} + 1 char")
-            self.textbox.tag_add("hidden", end, f"{end} + 1 char")
-            start = f"{end} + 1 char"
-        self.textbox._md_has_tags = True
+        self.textbox._md_has_tags = document.has_formatting
+        if selection:
+            self.textbox.tag_remove("sel", "1.0", tk.END)
+            for index in range(0, len(selection), 2):
+                self.textbox.tag_add("sel", selection[index], selection[index + 1])
+        if view:
+            try:
+                self.textbox.yview_moveto(view[0])
+            except tk.TclError:
+                pass
+        return True
 
     # --- ADD CTRL+N HANDLER ---
     def _save_prompt_to_toml(self, key, new_value):

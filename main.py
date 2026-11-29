@@ -1832,7 +1832,10 @@ class ScreenshotApp:
             current_prompt_type, current_prompt_type
         )
         if not isinstance(request_prompt_text, str) or not request_prompt_text.strip():
-            request_prompt_text = self.model_client.get_prompt(current_prompt_type)
+            prompt_loader = getattr(self.model_client, "get_prompt", None)
+            request_prompt_text = (
+                prompt_loader(current_prompt_type) if callable(prompt_loader) else None
+            )
         packet = DataPacket.from_model_result(
             result=result,
             timestamp_str=timestamp_str,
