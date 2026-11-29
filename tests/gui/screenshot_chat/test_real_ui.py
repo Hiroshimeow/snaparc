@@ -188,6 +188,96 @@ class RealTkUiTests(unittest.TestCase):
             finally:
                 root.destroy()
 
+    @staticmethod
+    def _runner_poll_jobs(root):
+        jobs = []
+        for job_id in root.tk.call("after", "info"):
+            try:
+                detail = root.tk.call("after", "info", job_id)
+            except tk.TclError:
+                continue
+            if "_poll_runner_events" in str(detail):
+                jobs.append((job_id, detail))
+        return jobs
+
+    def test_tk_runner_poll_job_is_cancelled_on_window_destroy(self):
+        root, window, controller = self._create_window()
+        try:
+            root.update_idletasks()
+            root.update()
+            self.assertEqual(len(self._runner_poll_jobs(root)), 1)
+
+            window.destroy()
+
+            self.assertEqual(self._runner_poll_jobs(root), [])
+            for _ in range(5):
+                time.sleep(0.03)
+                root.update()
+            self.assertEqual(self._runner_poll_jobs(root), [])
+        finally:
+            try:
+                if window.winfo_exists():
+                    window.destroy()
+            except tk.TclError:
+                pass
+            root.destroy()
+
+    def test_tk_runner_poll_remains_live_and_reschedules_with_backlog_cadence(self):
+        root, window, controller = self._create_window()
+        calls = []
+        responses = iter([True, False, False])
+
+        def drain():
+            calls.append(time.monotonic())
+            return next(responses, False)
+
+        controller.drain_runner_events = drain
+        try:
+            deadline = time.monotonic() + 0.7
+            while len(calls) < 3 and time.monotonic() < deadline:
+                root.update()
+                time.sleep(0.005)
+
+            self.assertGreaterEqual(len(calls), 3)
+            jobs = self._runner_poll_jobs(root)
+            self.assertEqual(len(jobs), 1)
+            self.assertLess(calls[1] - calls[0], 0.08)
+            self.assertGreater(calls[2] - calls[1], 0.03)
+            self.assertLess(calls[2] - calls[1], 0.12)
+        finally:
+            try:
+                window.destroy()
+            finally:
+                root.destroy()
+
+    def test_tk_runner_poll_repeated_window_lifecycle_does_not_accumulate_jobs(self):
+        try:
+            import customtkinter
+            from src.gui.screenshot_chat.window import ScreenshotChatWindow
+        except Exception as exc:  # pragma: no cover - environment dependent
+            self.skipTest(f"customtkinter unavailable: {exc}")
+        try:
+            root = customtkinter.CTk()
+            root.withdraw()
+        except tk.TclError as exc:  # pragma: no cover - environment dependent
+            self.skipTest(f"Tk display unavailable: {exc}")
+
+        try:
+            for _ in range(4):
+                controller = FakeTkController()
+                window = ScreenshotChatWindow(root, controller)
+                root.update_idletasks()
+                root.update()
+                self.assertEqual(len(self._runner_poll_jobs(root)), 1)
+                window.destroy()
+                self.assertEqual(self._runner_poll_jobs(root), [])
+            for _ in range(5):
+                time.sleep(0.03)
+                root.update()
+            self.assertEqual(self._runner_poll_jobs(root), [])
+        finally:
+            root.destroy()
+
     def test_tk_long_message_is_bounded_and_streaming_reuses_text_widget(self):
         root, window, controller = self._create_window()
         try:

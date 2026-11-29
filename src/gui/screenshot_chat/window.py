@@ -65,6 +65,8 @@ class ScreenshotChatWindow(customtkinter.CTkToplevel):
         self._has_unseen_bottom_message = False
         self._text_fit_jobs = {}
         self._scroll_jobs = []
+        self._runner_poll_job = None
+        self._tearing_down = False
         self._move_start_x = 0
         self._move_start_y = 0
         self._win_x = 0
@@ -76,7 +78,7 @@ class ScreenshotChatWindow(customtkinter.CTkToplevel):
         self.visible = False
         self._setup_window()
         self._setup_ui()
-        self.after(100, self._poll_runner_events)
+        self._schedule_runner_poll(100)
 
     def _setup_window(self):
         self.geometry("680x820")
@@ -1390,10 +1392,35 @@ class ScreenshotChatWindow(customtkinter.CTkToplevel):
         except Exception:
             pass
 
+    def _schedule_runner_poll(self, delay_ms):
+        if self._tearing_down:
+            return
+        self._runner_poll_job = self.after(delay_ms, self._poll_runner_events)
+
+    def _cancel_runner_poll(self):
+        job_id = self._runner_poll_job
+        self._runner_poll_job = None
+        if job_id is None:
+            return
+        try:
+            self.after_cancel(job_id)
+        except Exception:
+            pass
+
     def _poll_runner_events(self):
+        self._runner_poll_job = None
+        if self._tearing_down:
+            return
         has_backlog = self.controller.drain_runner_events()
-        if self.winfo_exists():
-            self.after(10 if has_backlog else 50, self._poll_runner_events)
+        if not self._tearing_down and self.winfo_exists():
+            self._schedule_runner_poll(10 if has_backlog else 50)
+
+    def destroy(self):
+        if self._tearing_down:
+            return None
+        self._tearing_down = True
+        self._cancel_runner_poll()
+        return super().destroy()
 
     def thumbnail(self, path, size=(140, 90)):
         return self._thumbnail(path, size)
