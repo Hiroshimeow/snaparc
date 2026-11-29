@@ -1233,13 +1233,21 @@ class FloatingWindow:
         for frame in getattr(self.textbox, "_md_table_windows", ()):
             try:
                 frame.configure(bg=palette["table_bg"])
-                for child in frame.winfo_children():
-                    child.configure(
-                        bg=palette["table_bg"],
-                        fg=self.theme.get("text_fg", "#E6E6E6"),
-                    )
             except tk.TclError:
-                pass
+                continue
+            for child in frame.winfo_children():
+                try:
+                    if getattr(child, "_md_table_cell", False):
+                        child.configure(
+                            bg=palette["table_bg"],
+                            fg=self.theme.get("text_fg", "#E6E6E6"),
+                        )
+                    else:
+                        child.configure(
+                            bg=self.theme.get("text_fg", "#E6E6E6"),
+                        )
+                except tk.TclError:
+                    continue
         self.textbox._md_tags_ready = True
         if not hasattr(self.textbox, "_md_has_tags"):
             self.textbox._md_has_tags = False

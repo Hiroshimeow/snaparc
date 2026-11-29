@@ -367,6 +367,65 @@ def test_theme_refresh_reconfigures_markdown_palette(text_window):
     assert text.tag_cget("code_block", "background") != dark_code_bg
 
 
+def test_table_overlay_theme_refresh_recolors_every_cell_and_separator_both_ways(text_window):
+    root, text = text_window
+    source = (
+        "| Tên | Điểm |\n"
+        "| --- | ---: |\n"
+        "| Á | 10 |\n"
+        "| a\u0301 | 11 |"
+    )
+    text.insert("1.0", source)
+    window = _window_for_text(root, text, "dark")
+    root.update()
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update()
+
+    frame = text._md_table_windows[0]
+    labels = [
+        child for child in frame.winfo_children()
+        if getattr(child, "_md_table_cell", False)
+    ]
+    separators = [
+        child for child in frame.winfo_children()
+        if isinstance(child, tk.Frame) and not getattr(child, "_md_table_cell", False)
+    ]
+    assert labels and len(separators) == 1
+
+    dark = floating_module.FLOAT_UI_THEMES["dark"]
+    assert {label.cget("bg") for label in labels} == {"#202020"}
+    assert {label.cget("fg") for label in labels} == {dark["text_fg"]}
+    assert separators[0].cget("bg") == dark["text_fg"]
+
+    for name in (
+        "header", "body", "scrollbar", "info_label", "file_label", "timer_label",
+        "follow_status_label", "nav_counter_label", "resizer_left", "resizer_right",
+        "close_btn", "record_btn", "pause_btn", "transcribe_btn", "follow_btn",
+        "pin_btn", "nav_back_btn", "nav_next_btn", "context_menu",
+    ):
+        setattr(window, name, mock.MagicMock())
+    window.refresh_audio_stt_state = mock.MagicMock()
+
+    window.theme_name = "light"
+    window._apply_theme()
+    root.update_idletasks()
+
+    light = floating_module.FLOAT_UI_THEMES["light"]
+    assert {label.cget("bg") for label in labels} == {"#F6F6F6"}
+    assert {label.cget("fg") for label in labels} == {light["text_fg"]}
+    assert frame.cget("bg") == "#F6F6F6"
+    assert separators[0].cget("bg") == light["text_fg"]
+
+    window.theme_name = "dark"
+    window._apply_theme()
+    root.update_idletasks()
+
+    assert {label.cget("bg") for label in labels} == {"#202020"}
+    assert {label.cget("fg") for label in labels} == {dark["text_fg"]}
+    assert frame.cget("bg") == "#202020"
+    assert separators[0].cget("bg") == dark["text_fg"]
+
+
 def test_only_safe_links_receive_link_tag(text_window):
     root, text = text_window
     source = (
