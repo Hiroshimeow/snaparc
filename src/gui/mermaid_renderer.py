@@ -58,40 +58,46 @@ class MermaidCache:
         self.max_bytes = int(max_bytes)
         self._items: OrderedDict[RenderKey, CachedImage] = OrderedDict()
         self._bytes = 0
+        self._lock = threading.RLock()
 
     @property
     def entry_count(self) -> int:
-        return len(self._items)
+        with self._lock:
+            return len(self._items)
 
     @property
     def byte_size(self) -> int:
-        return self._bytes
+        with self._lock:
+            return self._bytes
 
     def get(self, key: RenderKey) -> CachedImage | None:
-        item = self._items.get(key)
-        if item is None:
-            return None
-        self._items.move_to_end(key)
-        return item
+        with self._lock:
+            item = self._items.get(key)
+            if item is None:
+                return None
+            self._items.move_to_end(key)
+            return item
 
     def put(self, key: RenderKey, png: bytes, width: int, height: int) -> None:
         payload = bytes(png)
         if len(payload) > self.max_bytes:
             return
-        old = self._items.pop(key, None)
-        if old is not None:
-            self._bytes -= len(old.png)
-        self._items[key] = CachedImage(payload, int(width), int(height))
-        self._bytes += len(payload)
-        while self._items and (
-            len(self._items) > self.max_entries or self._bytes > self.max_bytes
-        ):
-            _old_key, old_value = self._items.popitem(last=False)
-            self._bytes -= len(old_value.png)
+        with self._lock:
+            old = self._items.pop(key, None)
+            if old is not None:
+                self._bytes -= len(old.png)
+            self._items[key] = CachedImage(payload, int(width), int(height))
+            self._bytes += len(payload)
+            while self._items and (
+                len(self._items) > self.max_entries or self._bytes > self.max_bytes
+            ):
+                _old_key, old_value = self._items.popitem(last=False)
+                self._bytes -= len(old_value.png)
 
     def clear(self) -> None:
-        self._items.clear()
-        self._bytes = 0
+        with self._lock:
+            self._items.clear()
+            self._bytes = 0
 
 
 class SubprocessMermaidBackend:

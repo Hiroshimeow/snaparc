@@ -1,6 +1,8 @@
 import base64
-import time
+from collections import OrderedDict
 from pathlib import Path
+import threading
+import time
 
 import pytest
 
@@ -46,6 +48,137 @@ def _wait(service, owner, timeout=2):
         time.sleep(0.01)
     return []
 
+
+
+
+class PausingOrderedDict(OrderedDict):
+    def __init__(self, *args, pause_key=None, observed=None, release=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.pause_key = pause_key
+        self.observed = observed or threading.Event()
+        self.release = release or threading.Event()
+
+    def get(self, key, default=None):
+        value = super().get(key, default)
+        if key == self.pause_key and value is not default:
+            self.observed.set()
+            assert self.release.wait(2), "test coordination timed out"
+        return value
+
+
+def test_cache_get_is_atomic_with_concurrent_put_and_eviction():
+    cache = MermaidCache(max_entries=1, max_bytes=1024)
+    a = RenderKey("a", "dark", "v", "h")
+    b = RenderKey("b", "dark", "v", "h")
+    cache.put(a, b"aaa", 1, 1)
+
+    observed = threading.Event()
+    release = threading.Event()
+    cache._items = PausingOrderedDict(
+        cache._items,
+        pause_key=a,
+        observed=observed,
+        release=release,
+    )
+    errors = []
+    result = []
+
+    reader = threading.Thread(
+        target=lambda: _capture_call(lambda: cache.get(a), result, errors),
+        daemon=True,
+    )
+    reader.start()
+    assert observed.wait(1)
+
+    writer = threading.Thread(
+        target=lambda: _capture_call(lambda: cache.put(b, b"bbb", 1, 1), [], errors),
+        daemon=True,
+    )
+    writer.start()
+    time.sleep(0.05)
+    release.set()
+    reader.join(1)
+    writer.join(1)
+
+    assert errors == []
+    assert result and result[0].png == b"aaa"
+    assert cache.entry_count <= 1
+    assert cache.byte_size <= 1024
+
+
+def _capture_call(call, results, errors):
+    try:
+        results.append(call())
+    except BaseException as exc:
+        errors.append(exc)
+
+
+def test_service_submit_is_safe_while_worker_evicts_same_cache_key():
+    class GatedBackend(FakeBackend):
+        def __init__(self):
+            super().__init__()
+            self.started = threading.Event()
+            self.release = threading.Event()
+
+        def render(self, source, theme):
+            self.started.set()
+            assert self.release.wait(2), "backend coordination timed out"
+            return super().render(source, theme)
+
+    backend = GatedBackend()
+    service = MermaidRendererService(backend_factory=lambda: backend)
+    a_source = "flowchart TD;A-->B"
+    b_source = "flowchart TD;B-->C"
+    a_key = service._key(a_source, "dark")
+    release = threading.Event()
+    try:
+        service._cache = MermaidCache(max_entries=1, max_bytes=1024 * 1024)
+        png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
+        service._cache.put(a_key, png, 1, 1)
+
+        observed = threading.Event()
+        service._cache._items = PausingOrderedDict(
+            service._cache._items,
+            pause_key=a_key,
+            observed=observed,
+            release=release,
+        )
+
+        b_request = service.submit("owner-b", b_source, "dark", token="b")
+        assert backend.started.wait(1)
+
+        errors = []
+        request_ids = []
+        submitter = threading.Thread(
+            target=lambda: _capture_call(
+                lambda: service.submit("owner-a", a_source, "dark", token="a"),
+                request_ids,
+                errors,
+            ),
+            daemon=True,
+        )
+        submitter.start()
+        assert observed.wait(1)
+
+        backend.release.set()
+        time.sleep(0.05)
+        release.set()
+        submitter.join(1)
+
+        b_results = _wait(service, "owner-b")
+        assert b_results and b_results[0].request_id == b_request
+        assert errors == []
+        assert len(request_ids) == 1
+        a_results = _wait(service, "owner-a")
+        assert a_results and a_results[0].request_id == request_ids[0]
+        assert service.cache.entry_count <= 1
+        assert service.cache.byte_size <= 1024 * 1024
+    finally:
+        backend.release.set()
+        release.set()
+        service.stop()
 
 def test_cache_key_includes_source_theme_version_and_bundle_hash():
     cache = MermaidCache(max_entries=4, max_bytes=1024)
