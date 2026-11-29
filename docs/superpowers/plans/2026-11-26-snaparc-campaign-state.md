@@ -965,3 +965,21 @@ Report inventory additions:
 - `.plan/snaparc-floating-notes-2026112632/snaparc-floating-notes-202611263-test2_turn17_cdpa-20261129-141333-e41ffad1.md` SHA256 B3A03E4A20A7F1E15D71BC6D78601D0ECBA78E68D7D5081261021D4B4B28DB5C
 - `.plan/snaparc-floating-notes-2026112632/snaparc-floating-notes-202611263-dev2_turn16_cdpa-20261129-141333-e41ffad1.md` SHA256 A12AD9E4118F98A6F19DFAA8A6F8E8DED27B9BE55D0F69B8881E93F9AAF7340F
 - `.plan/snaparc-floating-notes-2026112632/snaparc-floating-notes-202611263-test2_turn18_cdpa-20261129-141333-e41ffad1.md` SHA256 6F062EBA1792D5E79419AE6A49766569552795A52EC2DD27E8AD4905AA7A4D46
+
+## Generation 3 restart PLAN turn 7 - final closure
+Fresh G6 closure verification: pre-closure HEAD `5d57d58348d393436ada63b7002769ae48db8aa3`; final product fix `a89419e70abeb82fffe1d5f52723d1e198f4ffc6`; main remains original base `2f8ef9427989c7dce5e9a3f859a0155403913aa0`; worktree clean; `git diff a89419e..HEAD -- main.py src tests` empty; no SnapArc-float-notes process remains. REVIEW9 report SHA256 `5A3479A0495F13B9D70E4A5C6BC5A5A67CAEB658335EB05F8E88E80E68BFB5E6`.
+
+Independent REVIEW9 returns PASS final independent closure review. It independently reran the focused W06 runner-poll regression, a fresh full suite (988 PASS, 11 skipped, 11 subtests, exit 0), and a production-worker W04/W05 integration using real CornerMonitor/EdgeDetector/CornerBridge owner-thread scheduling with deterministic monitor/cursor snapshots. REVIEW confirmed W04 behavior: topology generation change, latch from the current cursor sample, no synthetic entry, real exit/re-entry exactly once, topology callback clamp wiring, signed/offscreen placement and native containment. REVIEW confirmed W05 behavior: negative/stacked/offset/mixed-DPI/conflicting/unreachable production topology handling, explicit diagnostics, ambiguity suppression, no alternate corner, warning/recovery. Real native N05 evidence remains the required OS foreground/HWND proof. The approved spec does not require literal cable hotplug or physically assembling every monitor geometry once the production snapshot boundary and native OS-dependent behavior are independently verified.
+
+Final mandatory acceptance matrix:
+- N01-N11 PASS.
+- W01-W06 PASS.
+- M01-M06 PASS.
+- P01 PASS.
+
+W06 final status: SnapArc-owned `_poll_runner_events` teardown defect is fixed and independently verified; residual CustomTkinter `update`, `check_dpi_scaling`, generic lambda/titlebar callbacks are reproducible without SnapArc code and are retained as framework observations, not campaign blockers.
+
+Closure hygiene: source/license/release audits previously PASS on the exact product tree; REVIEW9 fresh py_compile and diff checks PASS; no user config/history/Notes/audio mutation; no live provider request; no runtime data committed; no push/release; no destructive reset/stash/clean. Main checkout remains untouched. Literal physical cable hotplug and a physically attached mixed-DPI multi-monitor arrangement were not separately exercised; REVIEW9 determined they are not mandatory additional proof under the approved acceptance wording.
+
+No mandatory acceptance item remains open, partial, blocked or not measured under the canonical scope. No successor CDPA is required. PLAN exercises authorized DONE authority for team task `cdpa-20261129-141333-e41ffad1`.
+- `.plan/snaparc-floating-notes-2026112632/snaparc-floating-notes-202611263-review2_turn9_cdpa-20261129-141333-e41ffad1.md` SHA256 5A3479A0495F13B9D70E4A5C6BC5A5A67CAEB658335EB05F8E88E80E68BFB5E6
