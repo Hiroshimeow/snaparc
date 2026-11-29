@@ -1,4 +1,5 @@
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -301,6 +302,105 @@ def test_callback_after_coordinator_close_never_dispatches_ui(
 
     assert ui.dispatch_count == 0
     assert ui.callbacks == []
+    assert _text(controller, target) == ""
+    assert coordinator.request_state(request_id) == "closed"
+
+
+@pytest.mark.parametrize(
+    ("callback_name", "payload"),
+    [("success", "late"), ("error", RuntimeError("late error"))],
+)
+def test_controller_close_wins_atomic_admission_race(
+    notes_env, tmp_path, callback_name, payload
+):
+    from contextlib import nullcontext
+
+    _store, _writer, controller = notes_env
+    target = _active_id(controller)
+    coordinator, provider, ui, _recorder = _make_coordinator(controller, tmp_path)
+    request_id = coordinator.submit(target, tmp_path / "a.wav")
+    ready = threading.Event()
+    go = threading.Event()
+
+    def worker():
+        ready.set()
+        assert go.wait(1)
+        provider.calls[0][callback_name](payload)
+
+    thread = threading.Thread(target=worker)
+    gate = getattr(controller, "lifecycle_lock", nullcontext())
+    with gate:
+        thread.start()
+        assert ready.wait(1)
+        go.set()
+        time.sleep(0.05)
+        assert controller.close(2)
+    thread.join(1)
+
+    assert not thread.is_alive()
+    assert ui.dispatch_count == 0
+    assert ui.callbacks == []
+    assert _text(controller, target) == ""
+    assert coordinator.request_state(request_id) == "closed"
+
+
+@pytest.mark.parametrize(
+    ("callback_name", "payload"),
+    [("success", "late"), ("error", RuntimeError("late error"))],
+)
+def test_coordinator_close_wins_atomic_admission_race(
+    notes_env, tmp_path, callback_name, payload
+):
+    from contextlib import nullcontext
+
+    _store, _writer, controller = notes_env
+    target = _active_id(controller)
+    coordinator, provider, ui, _recorder = _make_coordinator(controller, tmp_path)
+    request_id = coordinator.submit(target, tmp_path / "a.wav")
+    ready = threading.Event()
+    go = threading.Event()
+
+    def worker():
+        ready.set()
+        assert go.wait(1)
+        provider.calls[0][callback_name](payload)
+
+    thread = threading.Thread(target=worker)
+    gate = getattr(coordinator, "admission_lock", nullcontext())
+    with gate:
+        thread.start()
+        assert ready.wait(1)
+        go.set()
+        time.sleep(0.05)
+        coordinator.close()
+    thread.join(1)
+
+    assert not thread.is_alive()
+    assert ui.dispatch_count == 0
+    assert ui.callbacks == []
+    assert _text(controller, target) == ""
+    assert coordinator.request_state(request_id) == "closed"
+
+
+@pytest.mark.parametrize(
+    ("callback_name", "payload"),
+    [("success", "queued"), ("error", RuntimeError("queued error"))],
+)
+def test_dispatch_admission_wins_before_controller_close_allows_one_ui_callback(
+    notes_env, tmp_path, callback_name, payload
+):
+    _store, _writer, controller = notes_env
+    target = _active_id(controller)
+    coordinator, provider, ui, _recorder = _make_coordinator(controller, tmp_path)
+    request_id = coordinator.submit(target, tmp_path / "a.wav")
+
+    provider.calls[0][callback_name](payload)
+    assert ui.dispatch_count == 1
+    assert len(ui.callbacks) == 1
+
+    assert controller.close(2)
+    ui.drain()
+
     assert _text(controller, target) == ""
     assert coordinator.request_state(request_id) == "closed"
 

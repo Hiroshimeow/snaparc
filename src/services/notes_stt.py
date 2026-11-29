@@ -36,6 +36,7 @@ class NotesSttCoordinator:
         self.note_updated_fn = note_updated_fn or (lambda _ident: None)
         self._requests = {}
         self._lock = threading.Lock()
+        self.admission_lock = threading.RLock()
         self._record_target = None
         self._closed = False
 
@@ -93,17 +94,21 @@ class NotesSttCoordinator:
             return item
 
     def _provider_success(self, request_id, text):
-        item = self._claim_terminal(request_id, "succeeded")
-        if item is None:
-            return
-        self.dispatch_ui(lambda: self._apply_success(item, text))
+        with self.admission_lock:
+            with self.controller.lifecycle_lock:
+                item = self._claim_terminal(request_id, "succeeded")
+                if item is None:
+                    return
+                self.dispatch_ui(lambda: self._apply_success(item, text))
 
     def _provider_error(self, request_id, error):
-        item = self._claim_terminal(request_id, "failed")
-        if item is None:
-            return
-        message = str(error) or type(error).__name__
-        self.dispatch_ui(lambda: self._apply_error(item, message))
+        with self.admission_lock:
+            with self.controller.lifecycle_lock:
+                item = self._claim_terminal(request_id, "failed")
+                if item is None:
+                    return
+                message = str(error) or type(error).__name__
+                self.dispatch_ui(lambda: self._apply_error(item, message))
 
     def _apply_success(self, item, text):
         if self._closed or self.controller.closed:
@@ -162,13 +167,14 @@ class NotesSttCoordinator:
         return True
 
     def close(self):
-        with self._lock:
-            if self._closed:
-                return
-            self._closed = True
-            for item in self._requests.values():
-                if item.state == "pending":
-                    item.state = "closed"
+        with self.admission_lock:
+            with self._lock:
+                if self._closed:
+                    return
+                self._closed = True
+                for item in self._requests.values():
+                    if item.state == "pending":
+                        item.state = "closed"
         self._record_target = None
         if getattr(self.recorder, "is_recording", False):
             try:
