@@ -49,6 +49,15 @@ def test_parse_all_core_formats_with_exact_source_ranges():
         "| --- | ---: |\n"
         "| á | 10 |"
     )
+    table_value = table.value
+    assert tuple(
+        source[start:end]
+        for start, end in table_value.cell_ranges[0]
+    ) == ("Tên", "Điểm")
+    assert tuple(
+        source[start:end]
+        for start, end in table_value.cell_ranges[1]
+    ) == ("á", "10")
     code = _one(document, "code_block")
     assert code.source(source) == (
         fence + "python\n"

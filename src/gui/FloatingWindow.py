@@ -6,6 +6,7 @@ import os
 import threading
 from collections import deque
 import sys
+import unicodedata
 
 from src.utils.DataPacket import DataPacket
 from src.platform.corner_placement import clamp_native_window
@@ -1395,12 +1396,19 @@ class FloatingWindow:
                         takefocus=0,
                     )
                     cell._md_table_cell = True
+                    cell._md_source_range = table.cell_ranges[row_index][column_index]
+                    cell._md_cell_text = cell_text
                     cell.grid(
                         row=grid_row,
                         column=column_index,
                         sticky="ew",
                     )
-                    cell.bind("<Button-1>", lambda _event: self.textbox.focus_set())
+                    cell.bind(
+                        "<ButtonPress-1>",
+                        lambda event, target=cell: self._on_markdown_table_press(event, target),
+                    )
+                    cell.bind("<B1-Motion>", self._on_markdown_table_drag)
+                    cell.bind("<ButtonRelease-1>", self._on_markdown_table_release)
                 frame.grid_rowconfigure(grid_row, weight=0)
                 if row_index == 0:
                     separator = tk.Frame(frame, bg=fg, height=1, bd=0)
@@ -1421,6 +1429,100 @@ class FloatingWindow:
                 frame.place(x=x, y=y)
                 frame.lift()
             self.textbox._md_table_windows.append(frame)
+
+    @staticmethod
+    def _markdown_grapheme_boundaries(text):
+        boundaries = [0]
+        for index in range(1, len(text)):
+            if unicodedata.combining(text[index]) == 0:
+                boundaries.append(index)
+        boundaries.append(len(text))
+        return tuple(boundaries)
+
+    def _markdown_table_cell_offset(self, cell, local_x):
+        start, end = cell._md_source_range
+        text = cell._md_cell_text
+        if not text or end <= start:
+            return start
+
+        try:
+            font = tkfont.Font(root=self.win, font=cell.cget("font"))
+            padx = int(float(cell.cget("padx") or 0))
+        except Exception:
+            font = tkfont.Font(root=self.win, family="Consolas", size=11)
+            padx = 0
+
+        text_width = font.measure(text)
+        anchor = cell.cget("anchor")
+        width = max(cell.winfo_width(), text_width)
+        if anchor == "e":
+            text_left = max(padx, width - padx - text_width)
+        elif anchor == "center":
+            text_left = max(0, (width - text_width) / 2)
+        else:
+            text_left = padx
+
+        position = float(local_x) - text_left
+        boundaries = self._markdown_grapheme_boundaries(text)
+        if position <= 0:
+            return start
+        if position >= text_width:
+            return end
+
+        best = boundaries[0]
+        best_distance = abs(position - font.measure(text[:best]))
+        for boundary in boundaries[1:]:
+            distance = abs(position - font.measure(text[:boundary]))
+            if distance < best_distance:
+                best = boundary
+                best_distance = distance
+        return min(end, start + best)
+
+    def _markdown_table_cell_from_root(self, root_x, root_y):
+        try:
+            widget = self.win.winfo_containing(root_x, root_y)
+        except tk.TclError:
+            return None
+        while widget is not None and widget is not self.textbox:
+            if getattr(widget, "_md_table_cell", False):
+                return widget
+            widget = getattr(widget, "master", None)
+        return None
+
+    def _on_markdown_table_press(self, event, cell):
+        offset = self._markdown_table_cell_offset(cell, event.x)
+        self.textbox.focus_set()
+        self.textbox.tag_remove("sel", "1.0", tk.END)
+        self.textbox.mark_set("insert", f"1.0 + {offset} chars")
+        self._markdown_table_drag_anchor = offset
+        return "break"
+
+    def _on_markdown_table_drag(self, event):
+        anchor = getattr(self, "_markdown_table_drag_anchor", None)
+        if anchor is None:
+            return "break"
+        root_x = event.widget.winfo_rootx() + event.x
+        root_y = event.widget.winfo_rooty() + event.y
+        cell = self._markdown_table_cell_from_root(root_x, root_y)
+        if cell is None:
+            return "break"
+        local_x = root_x - cell.winfo_rootx()
+        offset = self._markdown_table_cell_offset(cell, local_x)
+        first, last = sorted((anchor, offset))
+        self.textbox.tag_remove("sel", "1.0", tk.END)
+        if last > first:
+            self.textbox.tag_add(
+                "sel",
+                f"1.0 + {first} chars",
+                f"1.0 + {last} chars",
+            )
+        self.textbox.mark_set("insert", f"1.0 + {offset} chars")
+        return "break"
+
+    def _on_markdown_table_release(self, event):
+        self._on_markdown_table_drag(event)
+        self._markdown_table_drag_anchor = None
+        return "break"
 
     def _refresh_markdown_table_overlays(self):
         for frame in getattr(self.textbox, "_md_table_windows", ()):

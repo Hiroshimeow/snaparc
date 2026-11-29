@@ -48,6 +48,7 @@ class MarkdownDocument:
 class MarkdownTable:
     rows: tuple[tuple[str, ...], ...]
     alignments: tuple[str, ...]
+    cell_ranges: tuple[tuple[tuple[int, int], ...], ...]
 
 
 @dataclass(frozen=True)
@@ -77,16 +78,42 @@ def _overlaps(start: int, end: int, ranges: Iterable[tuple[int, int]]) -> bool:
                for protected_start, protected_end in ranges)
 
 
-def _table_cells(line: str) -> list[str] | None:
-    stripped = line.strip()
-    if "|" not in stripped:
+def _table_cells_with_ranges(
+    line: str,
+    base_offset: int = 0,
+) -> list[tuple[str, tuple[int, int]]] | None:
+    left = len(line) - len(line.lstrip())
+    right = len(line.rstrip())
+    if left >= right or "|" not in line[left:right]:
         return None
-    if stripped.startswith("|"):
-        stripped = stripped[1:]
-    if stripped.endswith("|"):
-        stripped = stripped[:-1]
-    cells = [cell.strip() for cell in stripped.split("|")]
+    if line[left] == "|":
+        left += 1
+    if right > left and line[right - 1] == "|":
+        right -= 1
+
+    cells: list[tuple[str, tuple[int, int]]] = []
+    segment_start = left
+    for index in range(left, right + 1):
+        if index != right and line[index] != "|":
+            continue
+        segment_end = index
+        content_start = segment_start
+        while content_start < segment_end and line[content_start].isspace():
+            content_start += 1
+        content_end = segment_end
+        while content_end > content_start and line[content_end - 1].isspace():
+            content_end -= 1
+        cells.append((
+            line[content_start:content_end],
+            (base_offset + content_start, base_offset + content_end),
+        ))
+        segment_start = index + 1
     return cells if len(cells) >= 2 else None
+
+
+def _table_cells(line: str) -> list[str] | None:
+    cells = _table_cells_with_ranges(line)
+    return [text for text, _source_range in cells] if cells else None
 
 
 def _is_table_separator(line: str) -> bool:
@@ -167,13 +194,22 @@ def parse_markdown(text: str) -> MarkdownDocument:
             left = cell.startswith(":")
             right = cell.endswith(":")
             alignments.append("center" if left and right else "right" if right else "left")
-        table_rows = [_table_cells(first.text) or []]
-        for row_index in range(index + 2, end_index):
-            table_rows.append(_table_cells(lines[row_index].text) or [])
+        table_lines = [first, *(lines[row_index] for row_index in range(index + 2, end_index))]
+        table_rows = []
+        table_ranges = []
+        for table_line in table_lines:
+            cells_with_ranges = _table_cells_with_ranges(table_line.text, table_line.start) or []
+            table_rows.append([cell for cell, _source_range in cells_with_ranges])
+            table_ranges.append([source_range for _cell, source_range in cells_with_ranges])
         width = max([len(alignments), *(len(row) for row in table_rows)], default=0)
         normalized_rows = tuple(
             tuple([*row, *([""] * (width - len(row)))])
             for row in table_rows
+        )
+        normalized_ranges = tuple(
+            tuple([*row, *([(table_line.content_end, table_line.content_end)]
+                           * (width - len(row)))])
+            for row, table_line in zip(table_ranges, table_lines)
         )
         normalized_alignments = tuple([
             *alignments,
@@ -183,7 +219,11 @@ def parse_markdown(text: str) -> MarkdownDocument:
             "table",
             first.start,
             last.content_end,
-            value=MarkdownTable(normalized_rows, normalized_alignments),
+            value=MarkdownTable(
+                normalized_rows,
+                normalized_alignments,
+                normalized_ranges,
+            ),
         ))
         protected.append((first.start, last.content_end))
         index = end_index

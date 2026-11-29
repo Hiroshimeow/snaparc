@@ -192,6 +192,98 @@ def test_table_overlay_aligns_native_columns_without_changing_source_indices(tex
     assert text.index(end) == f"{source.count(chr(10)) + 1}.{len(source.rsplit(chr(10), 1)[-1])}"
 
 
+def test_table_overlay_click_moves_text_caret_and_edit_to_clicked_source_cell(text_window):
+    root, text = text_window
+    source = (
+        "| Tên | Điểm |\n"
+        "| --- | ---: |\n"
+        "| Á | 10 |\n"
+        "| a\u0301 | 11 |\n"
+        "| Thành phố Hồ Chí Minh | 100 |\n"
+        "outside"
+    )
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    root.update()
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update()
+
+    target = next(
+        child
+        for child in text._md_table_windows[0].winfo_children()
+        if getattr(child, "_md_table_cell", False) and child.cget("text") == "a\u0301"
+    )
+    text.mark_set("insert", "6.0")
+    target.event_generate("<ButtonPress-1>", x=6, y=max(1, target.winfo_height() // 2))
+    root.update()
+
+    expected_offset = source.index("a\u0301")
+    assert text.index("insert") == text.index(f"1.0 + {expected_offset} chars")
+
+    text.insert("insert", "X")
+    assert text.get("4.0", "4.end") == "| Xa\u0301 | 11 |"
+    assert text.get("6.0", "6.end") == "outside"
+
+
+def test_table_overlay_drag_selects_exact_markdown_source_across_cells(text_window):
+    root, text = text_window
+    source = (
+        "| Tên | Điểm |\n"
+        "| --- | ---: |\n"
+        "| Á | 10 |\n"
+        "| a\u0301 | 11 |\n"
+        "| Thành phố Hồ Chí Minh | 100 |"
+    )
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    root.update()
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update()
+
+    frame = text._md_table_windows[0]
+    start_cell = next(
+        child
+        for child in frame.winfo_children()
+        if getattr(child, "_md_table_cell", False) and child.cget("text") == "Á"
+    )
+    end_cell = next(
+        child
+        for child in frame.winfo_children()
+        if getattr(child, "_md_table_cell", False) and child.cget("text") == "11"
+    )
+    start_cell.event_generate(
+        "<ButtonPress-1>",
+        x=6,
+        y=max(1, start_cell.winfo_height() // 2),
+    )
+    root.update()
+
+    end_root_x = end_cell.winfo_rootx() + max(1, end_cell.winfo_width() - 6)
+    end_root_y = end_cell.winfo_rooty() + max(1, end_cell.winfo_height() // 2)
+    start_cell.event_generate(
+        "<B1-Motion>",
+        x=max(1, end_root_x - start_cell.winfo_rootx()),
+        y=max(1, end_root_y - start_cell.winfo_rooty()),
+        rootx=end_root_x,
+        rooty=end_root_y,
+    )
+    root.update()
+    start_cell.event_generate(
+        "<ButtonRelease-1>",
+        x=max(1, end_root_x - start_cell.winfo_rootx()),
+        y=max(1, end_root_y - start_cell.winfo_rooty()),
+        rootx=end_root_x,
+        rooty=end_root_y,
+    )
+    root.update()
+
+    expected_start = source.index("Á")
+    expected_end = source.index("11") + len("11")
+    assert text.index("sel.first") == text.index(f"1.0 + {expected_start} chars")
+    assert text.index("sel.last") == text.index(f"1.0 + {expected_end} chars")
+    assert text.get("sel.first", "sel.last") == source[expected_start:expected_end]
+
+
 def test_table_overlay_tracks_text_viewport_without_mutating_source(text_window):
     root, text = text_window
     table_source = (
