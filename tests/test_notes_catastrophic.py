@@ -11,7 +11,9 @@ from src.core.notes_controller import NotesController
 from src.core.notes_emergency import (
     CatastrophicNotesOutcome,
     RecoverySnapshotStore,
+    attach_catastrophic_outcome,
     build_recovery_snapshot,
+    contain_catastrophic_failure,
     find_catastrophic_outcome,
     pop_recovery_snapshot_argument,
 )
@@ -348,6 +350,95 @@ def test_actual_startup_import_is_explicit_and_preserves_previous_files(tmp_path
     assert str(snapshot_path) in output
     assert str(result.notes_backup) in output
     assert str(result.metadata_backup) in output
+
+
+def test_broken_stderr_cannot_escape_dirty_containment_before_hold():
+    class Broken:
+        def isatty(self):
+            return False
+        def write(self, value):
+            raise OSError("stderr unavailable")
+        def flush(self):
+            raise OSError("stderr unavailable")
+
+    class App:
+        retry_calls = 0
+        def retry_catastrophic_notes_snapshot(self):
+            self.retry_calls += 1
+            raise AssertionError("no automatic retry")
+
+    class ProbeStop(BaseException):
+        pass
+
+    error = RuntimeError("catastrophic")
+    attach_catastrophic_outcome(
+        error,
+        CatastrophicNotesOutcome(
+            dirty=True,
+            snapshot_verified=False,
+            latest_verified=False,
+            snapshot_path=None,
+            content_revision=2,
+            metadata_revision=1,
+            error="injected persistence failure",
+        ),
+    )
+    held = []
+    app = App()
+
+    def hold():
+        held.append("held")
+        raise ProbeStop()
+
+    with pytest.raises(ProbeStop):
+        contain_catastrophic_failure(
+            app,
+            error,
+            stdin=False,
+            stderr=Broken(),
+            hold=hold,
+        )
+    assert held == ["held"]
+    assert app.retry_calls == 0
+    assert find_catastrophic_outcome(error).error == "injected persistence failure"
+
+
+def test_closed_stderr_cannot_escape_dirty_containment_before_hold():
+    import io
+
+    stream = io.StringIO()
+    stream.close()
+    error = RuntimeError("catastrophic")
+    attach_catastrophic_outcome(
+        error,
+        CatastrophicNotesOutcome(
+            dirty=True,
+            snapshot_verified=False,
+            latest_verified=False,
+            snapshot_path=None,
+            content_revision=1,
+            metadata_revision=0,
+            error="closed output",
+        ),
+    )
+    held = []
+
+    class ProbeStop(BaseException):
+        pass
+
+    def hold():
+        held.append("held")
+        raise ProbeStop()
+
+    with pytest.raises(ProbeStop):
+        contain_catastrophic_failure(
+            SimpleNamespace(retry_catastrophic_notes_snapshot=lambda: None),
+            error,
+            stdin=False,
+            stderr=stream,
+            hold=hold,
+        )
+    assert held == ["held"]
 
 
 def test_no_console_child_with_unverified_dirty_state_stays_alive_until_killed():

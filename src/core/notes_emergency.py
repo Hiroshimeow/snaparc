@@ -318,9 +318,24 @@ def pop_recovery_snapshot_argument(argv):
     return value
 
 
-def _console_usable(stream):
+def _best_effort_print(message, stream):
+    if stream is None or stream is False:
+        return False
     try:
-        return bool(stream is not None and stream.isatty())
+        print(message, file=stream, flush=True)
+        return True
+    except Exception:
+        return False
+
+
+def _console_usable(stream, *, writable=False):
+    try:
+        if stream is None or not stream.isatty():
+            return False
+        if writable:
+            stream.write("")
+            stream.flush()
+        return True
     except Exception:
         return False
 
@@ -339,34 +354,32 @@ def contain_catastrophic_failure(app, error, *, stdin=None, stderr=None, hold=No
         if outcome is not None and stderr is not False:
             target = stderr if stderr is not None else sys.stderr
             if outcome.snapshot_verified and outcome.snapshot_path:
-                print(
+                _best_effort_print(
                     "Sticky Notes emergency snapshot verified: " + outcome.snapshot_path,
-                    file=target,
-                    flush=True,
+                    target,
                 )
         return outcome
 
     target = sys.stderr if stderr is None else stderr
     source = sys.stdin if stdin is None else stdin
-    print(
+    _best_effort_print(
         "Sticky Notes could not verify the latest dirty state. "
         "The process will not exit automatically.",
-        file=target,
-        flush=True,
+        target,
     )
     if outcome.snapshot_path:
-        print("Unverified emergency snapshot: " + outcome.snapshot_path,
-              file=target, flush=True)
+        _best_effort_print("Unverified emergency snapshot: " + outcome.snapshot_path, target)
     if outcome.error:
-        print("Recovery detail: " + outcome.error, file=target, flush=True)
+        _best_effort_print("Recovery detail: " + outcome.error, target)
 
-    if _console_usable(source) and _console_usable(target):
+    if _console_usable(source) and _console_usable(target, writable=True):
         while True:
-            print("Type R then Enter to retry the emergency snapshot.",
-                  file=target, flush=True)
+            if not _best_effort_print(
+                    "Type R then Enter to retry the emergency snapshot.", target):
+                break
             try:
                 line = source.readline()
-            except (EOFError, OSError):
+            except (EOFError, OSError, ValueError):
                 break
             if line == "":
                 break
@@ -375,24 +388,26 @@ def contain_catastrophic_failure(app, error, *, stdin=None, stderr=None, hold=No
             try:
                 retried = app.retry_catastrophic_notes_snapshot()
             except BaseException as retry_error:
-                print("Emergency snapshot retry failed: " + str(retry_error),
-                      file=target, flush=True)
+                if not _best_effort_print(
+                        "Emergency snapshot retry failed: " + str(retry_error), target):
+                    break
                 continue
             if isinstance(retried, CatastrophicNotesOutcome) and retried.safe_to_exit:
                 if retried.snapshot_path:
-                    print("Sticky Notes emergency snapshot verified: " +
-                          retried.snapshot_path, file=target, flush=True)
+                    _best_effort_print(
+                        "Sticky Notes emergency snapshot verified: " + retried.snapshot_path,
+                        target,
+                    )
                 return retried
             outcome = retried if isinstance(retried, CatastrophicNotesOutcome) else outcome
-            if outcome.error:
-                print("Emergency snapshot remains unverified: " + outcome.error,
-                      file=target, flush=True)
+            if outcome.error and not _best_effort_print(
+                    "Emergency snapshot remains unverified: " + outcome.error, target):
+                break
 
-    print(
+    _best_effort_print(
         "No independently verified manual recovery channel is available; "
         "holding the process with Notes ownership retained.",
-        file=target,
-        flush=True,
+        target,
     )
     if hold is None:
         blocker = threading.Event()

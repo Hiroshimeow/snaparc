@@ -539,6 +539,63 @@ class HotkeyRoutingStateTests(unittest.TestCase):
         self.assertEqual(kwargs["model_name"], "provider/model-a")
         self.assertEqual(kwargs["prompt_name"], "TransToJapanese")
 
+    def test_rerun_keeps_original_sum_and_trans_prompt_system(self):
+        cases = [
+            ("prompt_summarize", "summary prompt frozen", "Sum"),
+            ("prompt_translate", "translation prompt frozen", "Trans"),
+        ]
+        for prompt_type, prompt_text, prompt_name in cases:
+            with self.subTest(prompt_type=prompt_type):
+                app = self.make_app()
+                app.root.after.side_effect = lambda _delay, fn, *args: fn(*args)
+                app.screenshots_dir = "screens"
+                app.recorder = types.SimpleNamespace(get_duration=lambda: 0)
+                app.memory_guard = None
+                packet = types.SimpleNamespace(ans="ok")
+                captured = {}
+
+                def fake_packet(**kwargs):
+                    captured.update(kwargs)
+                    return packet
+
+                with patch("main.DataPacket.from_model_result", side_effect=fake_packet), patch(
+                    "main.show_floating_window"
+                ), patch("main.os.path.exists", return_value=True):
+                    app._handle_model_result(
+                        {"text": "ok"},
+                        "20260808_120000",
+                        False,
+                        False,
+                        prompt_type,
+                        "provider/model-a",
+                        prompt_name,
+                        prompt_text,
+                    )
+
+                    rerun = captured["rerun_callback_provider"]
+                    app.model_client.prompt_type = (
+                        "prompt_translate"
+                        if prompt_type == "prompt_summarize"
+                        else "prompt_summarize"
+                    )
+                    app.model_client.model = "provider/model-b"
+
+                    class ImmediateThread:
+                        def __init__(self, target, args=(), kwargs=None, **_ignored):
+                            self.target = target
+                            self.args = args
+                            self.kwargs = kwargs or {}
+                        def start(self):
+                            self.target(*self.args, **self.kwargs)
+
+                    with patch("main.threading.Thread", ImmediateThread):
+                        rerun("screens/screenshot_20260808_120000.png", "20260808_120000")
+
+                request = app.model_client.process_image.call_args.kwargs
+                self.assertEqual(request["custom_prompt_type"], prompt_type)
+                self.assertEqual(request["custom_prompt_text"], prompt_text)
+                self.assertEqual(request["model_full_name"], "provider/model-a")
+
     def test_set_model_schedules_existing_float_window_current_model_refresh(self):
         app = self.make_app()
         app.config_manager = MagicMock()

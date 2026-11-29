@@ -1270,6 +1270,7 @@ class ScreenshotApp:
                     ),
                     request_model_name=request_model_name,
                     request_prompt_name=request_prompt_name,
+                    request_prompt_text=effective_prompt,
                 ),
                 history=self.follow_manager.build_history(),
                 custom_prompt_type=prompt_type,
@@ -1293,6 +1294,7 @@ class ScreenshotApp:
                     prompt_type,
                     request_model_name,
                     request_prompt_name,
+                    effective_prompt,
                 )
 
             follow_user_message = self._build_follow_text_request(
@@ -1767,6 +1769,7 @@ class ScreenshotApp:
             follow_user_message=follow_user_message,
             request_model_name=request_model_name,
             request_prompt_name=request_prompt_name,
+            request_prompt_text=custom_prompt_text,
         )
         self.model_client.process_image(
             image_path,
@@ -1787,6 +1790,7 @@ class ScreenshotApp:
         follow_user_message="",
         request_model_name=None,
         request_prompt_name=None,
+        request_prompt_text=None,
     ):
         self._remember_follow_exchange(follow_user_message, result)
         self.root.after(
@@ -1799,6 +1803,7 @@ class ScreenshotApp:
             custom_prompt_type,
             request_model_name,
             request_prompt_name,
+            request_prompt_text,
         )
 
     def _handle_model_result(
@@ -1810,6 +1815,7 @@ class ScreenshotApp:
         custom_prompt_type=None,
         request_model_name=None,
         request_prompt_name=None,
+        request_prompt_text=None,
     ):
         self.animator.stop_animation()
         image_filename = f"screenshot_{timestamp_str}.png"
@@ -1825,6 +1831,8 @@ class ScreenshotApp:
         request_prompt_name = request_prompt_name or self.PROMPT_DISPLAY_NAMES.get(
             current_prompt_type, current_prompt_type
         )
+        if not isinstance(request_prompt_text, str) or not request_prompt_text.strip():
+            request_prompt_text = self.model_client.get_prompt(current_prompt_type)
         packet = DataPacket.from_model_result(
             result=result,
             timestamp_str=timestamp_str,
@@ -1834,7 +1842,12 @@ class ScreenshotApp:
             model_name=request_model_name,
             prompt_name=request_prompt_name,
             rerun_callback_provider=partial(
-                self.rerun_model_processing, is_comparison_rerun=True
+                self.rerun_model_processing,
+                is_comparison_rerun=True,
+                prompt_type=current_prompt_type,
+                prompt_text=request_prompt_text,
+                request_model_name=request_model_name,
+                request_prompt_name=request_prompt_name,
             ),
             record_audio_callback_provider=self.toggle_audio_recording,
             transcribe_callback_provider=self.capture_transcribe_snapshot,
@@ -1857,14 +1870,29 @@ class ScreenshotApp:
         show_floating_window(self.root, packet)
         self._refresh_float_window_models(self.model_client.model)
 
-    def rerun_model_processing(self, image_path, timestamp_str, is_comparison_rerun):
+    def rerun_model_processing(
+        self,
+        image_path,
+        timestamp_str,
+        is_comparison_rerun,
+        prompt_type=None,
+        prompt_text=None,
+        request_model_name=None,
+        request_prompt_name=None,
+    ):
         if not os.path.exists(image_path):
             return
         self.root.after(0, self.animator.start_animation)
-        follow_prompt_type = self.model_client.prompt_type
-        request_model_name = self.model_client.model
-        request_prompt_name = self._format_follow_prompt_name(follow_prompt_type)
-        request_prompt_text = self.model_client.get_prompt(follow_prompt_type)
+        follow_prompt_type = prompt_type or self.model_client.prompt_type
+        request_model_name = request_model_name or self.model_client.model
+        request_prompt_name = (
+            request_prompt_name or self._format_follow_prompt_name(follow_prompt_type)
+        )
+        request_prompt_text = (
+            prompt_text
+            if isinstance(prompt_text, str) and prompt_text.strip()
+            else self.model_client.get_prompt(follow_prompt_type)
+        )
         threading.Thread(
             target=self._process_image_async,
             args=(
@@ -1872,7 +1900,7 @@ class ScreenshotApp:
                 timestamp_str,
                 is_comparison_rerun,
                 False,
-                None,
+                follow_prompt_type,
                 self.follow_manager.build_history(),
                 self._build_follow_image_request(
                     follow_prompt_type,
