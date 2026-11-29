@@ -24,6 +24,9 @@ def test_owner_wires_distinct_notes_recorder_and_fail_closed_stt(tmp_path):
         assert owner.notes_recorder is not getattr(owner, "recorder", None)
         assert owner.notes_recorder.output_folder == str((tmp_path / "recordings").resolve())
         assert owner.stt.permission_fn() is False
+        assert owner.stt.transcribe_fn is None
+        assert owner.stt_dispatcher is None
+        assert owner.stt.dispatch_ui(lambda: None) is False
         assert owner.surface.record_button.cget("state") == "normal"
     finally:
         _destroy_owned_root(root)

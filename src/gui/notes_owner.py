@@ -64,18 +64,21 @@ class NotesOwner:
             owner.surface = StickyNotes.__new__(StickyNotes)
             StickyNotes.__init__(owner.surface, root, owner.controller, bridge)
             if hasattr(owner.surface, "record_button"):
-                from src.gui.notes_ui_dispatcher import NotesUiDispatcher
                 from src.services.notes_stt import NotesSttCoordinator
                 if recorder_factory is None:
                     from src.utils.AudioRecorder import AudioRecorder
                     recorder_factory = AudioRecorder
-                owner.stt_dispatcher = NotesUiDispatcher(root)
+                dispatch_ui = lambda _callback: False
+                if callable(transcribe_fn):
+                    from src.gui.notes_ui_dispatcher import NotesUiDispatcher
+                    owner.stt_dispatcher = NotesUiDispatcher(root)
+                    dispatch_ui = owner.stt_dispatcher.submit
                 owner.notes_recorder = recorder_factory(
                     output_folder=str((owner.directory / "recordings").resolve())
                 )
                 owner.stt = NotesSttCoordinator(
                     owner.controller,
-                    owner.stt_dispatcher.submit,
+                    dispatch_ui,
                     owner.notes_recorder,
                     transcribe_fn=transcribe_fn,
                     permission_fn=stt_permission_fn or (lambda: False),
