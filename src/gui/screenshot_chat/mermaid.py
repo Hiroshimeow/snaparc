@@ -23,18 +23,19 @@ def write_mermaid_preview(project_root: str, diagram: str) -> str:
 <html>
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Mermaid preview</title>
-  <script type="module">
-    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
-    mermaid.initialize({{ startOnLoad: true, theme: 'dark' }});
-  </script>
+  <script src="../../src/vendor/mermaid/mermaid.min.js"></script>
+  <script src="../../src/vendor/mermaid/preview.js"></script>
   <style>
     body {{ margin: 0; padding: 24px; background: #1f222b; color: #f2f3f7; font-family: Segoe UI, sans-serif; }}
-    .mermaid {{ background: #282b36; border-radius: 12px; padding: 18px; }}
+    .mermaid-source {{ white-space: pre-wrap; background: #282b36; border-radius: 12px; padding: 18px; }}
+    .mermaid-preview-image {{ max-width: 100%; height: auto; display: block; margin: 0 auto; }}
+    .mermaid-error {{ color: #ff9f9f; margin-bottom: 12px; }}
   </style>
 </head>
 <body>
-  <pre class="mermaid">{escaped}</pre>
+  <pre class="mermaid-source">{escaped}</pre>
 </body>
 </html>
 """

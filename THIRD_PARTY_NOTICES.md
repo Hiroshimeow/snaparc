@@ -25,6 +25,7 @@ Each dependency remains governed by its own upstream license.
 | soundfile | 0.13.1 | BSD-3-Clause |
 | pypdf | 6.14.2 | BSD-3-Clause |
 | tomli | conditional, Python < 3.11 | MIT |
+| Mermaid (vendored browser bundle) | 12.4.0 | MIT; bundled third-party notices retained upstream |
 
 ## Distribution notes
 
@@ -34,6 +35,11 @@ Each dependency remains governed by its own upstream license.
   runtimes/tools and are not licensed by SnapArc's MIT license.
 - Product UI assets under `src/animate/` and `src/icons/` are governed by
   `ASSET_POLICY.md`.
+- Mermaid 12.4.0 is vendored from the official npm tarball for offline rendering.
+  Its upstream MIT license is retained verbatim at `src/vendor/mermaid/LICENSE`;
+  upstream bundled-code notices are retained verbatim at
+  `src/vendor/mermaid/THIRD_PARTY_NOTICES`; hashes and registry integrity are
+  recorded in `src/vendor/mermaid/PROVENANCE.json`.
 - Optional user-installed plugins are outside SnapArc's bundled dependency set.
   Plugin authors/users must verify the license of any dependency they add.
 

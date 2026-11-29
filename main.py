@@ -1682,6 +1682,12 @@ class ScreenshotApp:
             except Exception as exc:
                 print(f"ScreenshotChat: shutdown failed: {exc}")
 
+        try:
+            from src.gui.mermaid_renderer import stop_shared_mermaid_renderer
+            stop_shared_mermaid_renderer()
+        except Exception as exc:
+            print(f"Mermaid renderer shutdown failed: {exc}")
+
         if self.icon:
             self.icon.stop()
         if self.root:
@@ -2090,6 +2096,10 @@ def _run_application_entrypoint():
 
 
 if __name__ == "__main__":
+    if "--snaparc-mermaid-worker" in sys.argv:
+        sys.argv.remove("--snaparc-mermaid-worker")
+        from src.gui.mermaid_renderer_worker import main as run_mermaid_worker
+        raise SystemExit(run_mermaid_worker())
     if "--snaparc-release-smoke" in sys.argv:
         sys.argv.remove("--snaparc-release-smoke")
         from src.release_smoke import run_release_smoke

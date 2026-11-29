@@ -7,12 +7,14 @@ import threading
 from collections import deque
 import sys
 import unicodedata
+import base64
 
 from src.utils.DataPacket import DataPacket
 from src.platform.corner_placement import clamp_native_window
 from src.plugins.snap_history import SnapHistoryManager
 from src.utils.prompt_store import save_prompt_to_toml
 from src.gui.markdown_core import parse_markdown
+from src.gui.mermaid_renderer import MERMAID_VERSION, get_shared_mermaid_renderer
 
 # Chat-in-Workspace and legacy ChatUI have been removed in v1.1 in favor of the unified Chat Screen (Ctrl+Shift+Alt+X).
 WORKSPACE_UI_AVAILABLE = False
@@ -1082,6 +1084,9 @@ class FloatingWindow:
             widget.configure(bg=self.theme["header_bg"], activebackground=self.theme["active_bg"])
         self._style_context_menu()
         self.context_menu.entryconfigure(self.context_menu.index("end"), label=self._theme_menu_label())
+        if getattr(self.textbox, "_md_mermaid_windows", None):
+            self._clear_markdown_mermaid_overlays()
+            self._parse_markdown()
         self.refresh_audio_stt_state()
 
     def toggle_theme(self):
@@ -1273,6 +1278,7 @@ class FloatingWindow:
     def _markdown_source_changed(self):
         """Invalidate stale overlay metadata immediately, then debounce one parse."""
         self._clear_markdown_table_overlays()
+        self._clear_markdown_mermaid_overlays()
         self._parse_markdown()
 
     def _parse_markdown(self):
@@ -1355,6 +1361,7 @@ class FloatingWindow:
                     )
 
         self._render_markdown_table_overlays(document)
+        self._render_markdown_mermaid_overlays(document, revision, snapshot)
         self.textbox._md_has_tags = document.has_formatting
         if selection:
             self.textbox.tag_remove("sel", "1.0", tk.END)
@@ -1374,6 +1381,261 @@ class FloatingWindow:
             except tk.TclError:
                 pass
         self.textbox._md_table_windows = []
+
+    def _mermaid_state(self):
+        if not hasattr(self, "_mermaid_owner"):
+            self._mermaid_owner = f"float-{id(self):x}"
+        if not hasattr(self, "_mermaid_service"):
+            self._mermaid_service = get_shared_mermaid_renderer()
+        if not hasattr(self, "_mermaid_pending"):
+            self._mermaid_pending = {}
+        if not hasattr(self.textbox, "_md_mermaid_windows"):
+            self.textbox._md_mermaid_windows = []
+        if not getattr(self, "_mermaid_destroy_bound", False):
+            try:
+                self.win.bind("<Destroy>", self._on_mermaid_destroy, add="+")
+                self._mermaid_destroy_bound = True
+            except tk.TclError:
+                pass
+        return self._mermaid_service
+
+    def _on_mermaid_destroy(self, event):
+        if event.widget is self.win:
+            self._detach_mermaid_renderer()
+
+    def _clear_markdown_mermaid_overlays(self):
+        for frame in getattr(self.textbox, "_md_mermaid_windows", ()):
+            try:
+                frame.destroy()
+            except tk.TclError:
+                pass
+        self.textbox._md_mermaid_windows = []
+        if hasattr(self, "_mermaid_pending"):
+            self._mermaid_pending.clear()
+
+    @staticmethod
+    def _mermaid_diagram_from_span(snapshot, span):
+        block = snapshot[span.start:span.end]
+        lines = block.splitlines()
+        if len(lines) < 3 or len(span.marker_ranges) < 2:
+            return None
+        return "\n".join(lines[1:-1])
+
+    def _render_markdown_mermaid_overlays(self, document, revision, snapshot):
+        self._clear_markdown_mermaid_overlays()
+        spans = [
+            span for span in document.of_kind("code_block")
+            if str(span.value or "").casefold() == "mermaid"
+        ]
+        if not spans:
+            return
+        service = self._mermaid_state()
+        for span in spans:
+            diagram = self._mermaid_diagram_from_span(snapshot, span)
+            start_index = f"1.0 + {span.start} chars"
+            bbox = self.textbox.bbox(start_index)
+            frame = tk.Frame(
+                self.textbox,
+                bg=self.theme.get("text_bg", "#181818"),
+                bd=1,
+                relief=tk.SOLID,
+            )
+            frame._md_source_start = span.start
+            frame._mermaid_span = (span.start, span.end)
+            frame._mermaid_preview_visible = False
+            frame._mermaid_photo = None
+            frame._mermaid_error_text = ""
+            if bbox:
+                x, y, _width, _height = bbox
+                frame.place(x=x, y=y)
+            self.textbox._md_mermaid_windows.append(frame)
+            if diagram is None:
+                self._show_mermaid_error(frame, "Incomplete Mermaid fence")
+                continue
+            token = {
+                "revision": revision,
+                "source": diagram,
+                "theme": getattr(self, "theme_name", "dark"),
+                "span": (span.start, span.end),
+                "block_source": snapshot[span.start:span.end],
+                "renderer_version": MERMAID_VERSION,
+            }
+            frame._mermaid_token = token
+            self._show_mermaid_pending(frame)
+            request_id = service.submit(
+                self._mermaid_owner,
+                diagram,
+                token["theme"],
+                token=token,
+            )
+            self._mermaid_pending[request_id] = frame
+        self._ensure_mermaid_poll()
+
+    def _show_mermaid_pending(self, frame):
+        for child in frame.winfo_children():
+            child.destroy()
+        tk.Label(
+            frame,
+            text="Rendering Mermaid preview...",
+            bg=self.theme.get("text_bg", "#181818"),
+            fg=self.theme.get("muted_fg", "#A0A0A0"),
+            padx=6,
+            pady=2,
+        ).pack(side=tk.LEFT)
+
+    def _show_mermaid_error(self, frame, message):
+        for child in frame.winfo_children():
+            child.destroy()
+        frame._mermaid_preview_visible = False
+        frame._mermaid_photo = None
+        frame._mermaid_error_text = str(message or "Mermaid render failed")
+        tk.Label(
+            frame,
+            text=frame._mermaid_error_text,
+            bg=self.theme.get("text_bg", "#181818"),
+            fg=self.theme.get("muted_fg", "#A0A0A0"),
+            padx=6,
+            pady=2,
+        ).pack(side=tk.LEFT)
+        tk.Button(
+            frame,
+            text="Retry Preview",
+            command=lambda target=frame: self._retry_mermaid_frame(target),
+            padx=5,
+            pady=0,
+        ).pack(side=tk.LEFT, padx=4)
+
+    def _show_mermaid_source(self, frame):
+        for child in frame.winfo_children():
+            child.destroy()
+        frame._mermaid_preview_visible = False
+        tk.Button(
+            frame,
+            text="Preview Mermaid",
+            command=lambda target=frame: self._retry_mermaid_frame(target),
+            padx=5,
+            pady=0,
+        ).pack(side=tk.LEFT)
+
+    def _show_mermaid_png(self, frame, completion):
+        for child in frame.winfo_children():
+            child.destroy()
+        encoded = base64.b64encode(completion.png or b"").decode("ascii")
+        try:
+            photo = tk.PhotoImage(master=self.win, data=encoded)
+        except tk.TclError as exc:
+            self._show_mermaid_error(frame, f"Preview image failed: {exc}")
+            return
+        frame._mermaid_photo = photo
+        frame._mermaid_preview_visible = True
+        tk.Label(
+            frame,
+            image=photo,
+            bg=self.theme.get("text_bg", "#181818"),
+            bd=0,
+        ).pack(side=tk.TOP)
+        tk.Button(
+            frame,
+            text="Source",
+            command=lambda target=frame: self._show_mermaid_source(target),
+            padx=5,
+            pady=0,
+        ).pack(side=tk.TOP, anchor="e", pady=(2, 0))
+
+    def _retry_mermaid_frame(self, frame):
+        token = getattr(frame, "_mermaid_token", None)
+        if not isinstance(token, dict):
+            return
+        service = self._mermaid_state()
+        self._show_mermaid_pending(frame)
+        request_id = service.submit(
+            self._mermaid_owner,
+            token["source"],
+            token["theme"],
+            token=token,
+        )
+        self._mermaid_pending[request_id] = frame
+        self._ensure_mermaid_poll()
+
+    def _ensure_mermaid_poll(self):
+        if not getattr(self, "_mermaid_pending", None):
+            return
+        job = getattr(self, "_mermaid_poll_job", None)
+        if job is not None:
+            return
+        try:
+            self._mermaid_poll_job = self.win.after(50, self._poll_mermaid_results)
+        except tk.TclError:
+            self._mermaid_poll_job = None
+
+    def _mermaid_completion_is_current(self, frame, token):
+        if not isinstance(token, dict):
+            return False
+        if not frame.winfo_exists():
+            return False
+        if token.get("revision") != getattr(self, "_markdown_revision", None):
+            return False
+        if token.get("theme") != getattr(self, "theme_name", "dark"):
+            return False
+        if token.get("renderer_version") != MERMAID_VERSION:
+            return False
+        start, end = token.get("span", (None, None))
+        if start is None or end is None:
+            return False
+        current_block = self.textbox.get(
+            f"1.0 + {start} chars",
+            f"1.0 + {end} chars",
+        )
+        return current_block == token.get("block_source")
+
+    def _poll_mermaid_results(self):
+        self._mermaid_poll_job = None
+        service = getattr(self, "_mermaid_service", None)
+        owner = getattr(self, "_mermaid_owner", None)
+        if service is None or owner is None:
+            return
+        for completion in service.poll(owner):
+            frame = self._mermaid_pending.pop(completion.request_id, None)
+            if frame is None:
+                continue
+            token = completion.token
+            if not self._mermaid_completion_is_current(frame, token):
+                continue
+            if completion.ok and completion.png:
+                self._show_mermaid_png(frame, completion)
+            else:
+                self._show_mermaid_error(frame, completion.error or "Mermaid render failed")
+        if self._mermaid_pending:
+            self._ensure_mermaid_poll()
+
+    def _refresh_markdown_mermaid_overlays(self):
+        for frame in getattr(self.textbox, "_md_mermaid_windows", ()):
+            start = getattr(frame, "_md_source_start", None)
+            if start is None:
+                continue
+            bbox = self.textbox.bbox(f"1.0 + {start} chars")
+            if not bbox:
+                frame.place_forget()
+                continue
+            x, y, _width, _height = bbox
+            frame.place(x=x, y=y)
+            frame.lift()
+
+    def _detach_mermaid_renderer(self):
+        job = getattr(self, "_mermaid_poll_job", None)
+        if job is not None:
+            try:
+                self.win.after_cancel(job)
+            except tk.TclError:
+                pass
+            self._mermaid_poll_job = None
+        service = getattr(self, "_mermaid_service", None)
+        owner = getattr(self, "_mermaid_owner", None)
+        if service is not None and owner is not None:
+            service.detach(owner)
+        if hasattr(self, "_mermaid_pending"):
+            self._mermaid_pending.clear()
+        self._clear_markdown_mermaid_overlays()
 
     def _render_markdown_table_overlays(self, document):
         """Overlay native table grids without inserting widgets into Text indices."""
@@ -1510,14 +1772,21 @@ class FloatingWindow:
         return min(end, start + best)
 
     def _markdown_table_cell_from_root(self, root_x, root_y):
-        try:
-            widget = self.win.winfo_containing(root_x, root_y)
-        except tk.TclError:
-            return None
-        while widget is not None and widget is not self.textbox:
-            if getattr(widget, "_md_table_cell", False):
-                return widget
-            widget = getattr(widget, "master", None)
+        for frame in getattr(self.textbox, "_md_table_windows", ()):
+            try:
+                if not frame.winfo_ismapped():
+                    continue
+                for widget in frame.winfo_children():
+                    if not getattr(widget, "_md_table_cell", False):
+                        continue
+                    left = widget.winfo_rootx()
+                    top = widget.winfo_rooty()
+                    right = left + widget.winfo_width()
+                    bottom = top + widget.winfo_height()
+                    if left <= root_x < right and top <= root_y < bottom:
+                        return widget
+            except tk.TclError:
+                continue
         return None
 
     def _on_markdown_table_press(self, event, cell):
@@ -1572,6 +1841,7 @@ class FloatingWindow:
         self.scrollbar.set(first, last)
         try:
             self.win.after_idle(self._refresh_markdown_table_overlays)
+            self.win.after_idle(self._refresh_markdown_mermaid_overlays)
         except tk.TclError:
             pass
 
@@ -1919,6 +2189,7 @@ class FloatingWindow:
     # --- Close and Double-Click Logic ---
     def close(self, event=None):
         self._cancel_timer_loop()
+        self._detach_mermaid_renderer()
         if not self.win.winfo_exists():
             self._unsubscribe_corner()
             return

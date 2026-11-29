@@ -6,6 +6,7 @@ import pytest
 from src.gui import FloatingWindow as floating_module
 from src.gui.FloatingWindow import FloatingWindow
 from src.gui.markdown_core import parse_markdown
+from src.gui.mermaid_renderer import RenderCompletion
 
 
 @pytest.fixture
@@ -21,7 +22,32 @@ def text_window():
     try:
         yield root, text
     finally:
-        root.destroy()
+        try:
+            root.destroy()
+        except tk.TclError:
+            pass
+
+
+class FakeMermaidService:
+    def __init__(self):
+        self.submissions = []
+        self.results = {}
+        self.detached = []
+
+    def submit(self, owner, source, theme, *, token=None):
+        request_id = f"request-{len(self.submissions) + 1}"
+        self.submissions.append((request_id, owner, source, theme, token))
+        return request_id
+
+    def complete(self, owner, completion):
+        self.results.setdefault(owner, []).append(completion)
+
+    def poll(self, owner):
+        return self.results.pop(owner, [])
+
+    def detach(self, owner):
+        self.detached.append(owner)
+        self.results.pop(owner, None)
 
 
 def _window_for_text(root, text, theme_name="dark"):
@@ -353,6 +379,34 @@ def test_table_overlay_rebuilds_automatically_after_source_edit(text_window):
     assert text.get("sel.first", "sel.last") == current[expected_start:expected_end]
 
 
+def test_table_drag_hit_test_uses_own_overlay_not_global_desktop_window(text_window):
+    root, text = text_window
+    source = (
+        "| A | B |\n"
+        "| --- | ---: |\n"
+        "| one | two |"
+    )
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    root.update()
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update()
+
+    frame = text._md_table_windows[0]
+    target = next(
+        child
+        for child in frame.winfo_children()
+        if getattr(child, "_md_table_cell", False) and child.cget("text") == "two"
+    )
+    root_x = target.winfo_rootx() + max(1, target.winfo_width() // 2)
+    root_y = target.winfo_rooty() + max(1, target.winfo_height() // 2)
+
+    with mock.patch.object(window.win, "winfo_containing", return_value=None):
+        resolved = window._markdown_table_cell_from_root(root_x, root_y)
+
+    assert resolved is target
+
+
 def test_table_overlay_drag_selects_exact_markdown_source_across_cells(text_window):
     root, text = text_window
     source = (
@@ -572,3 +626,260 @@ def test_only_safe_links_receive_link_tag(text_window):
         for index in range(0, len(ranges), 2)
     ]
     assert tagged == ["safe", "mail"]
+
+
+def test_mermaid_fence_submits_async_and_preserves_exact_source(text_window):
+    root, text = text_window
+    fence = chr(96) * 3
+    source = fence + "Mermaid\nflowchart TD\nA-->B\n" + fence
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    service = FakeMermaidService()
+    window._mermaid_service = service
+    window._mermaid_owner = "window-1"
+    root.update()
+
+    document = parse_markdown(source)
+    window._apply_markdown_document(1, source, document)
+    root.update()
+
+    assert text.get("1.0", "end-1c") == source
+    assert len(service.submissions) == 1
+    request_id, owner, diagram, theme, token = service.submissions[0]
+    assert request_id == "request-1"
+    assert owner == "window-1"
+    assert diagram == "flowchart TD\nA-->B"
+    assert theme == "dark"
+    assert token["revision"] == 1
+    assert token["source"] == diagram
+    assert token["theme"] == "dark"
+    assert len(text._md_mermaid_windows) == 1
+
+
+def test_mermaid_success_applies_png_only_for_matching_revision(text_window):
+    import base64
+
+    root, text = text_window
+    fence = chr(96) * 3
+    source = fence + "mermaid\nflowchart TD\nA-->B\n" + fence
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    service = FakeMermaidService()
+    window._mermaid_service = service
+    window._mermaid_owner = "window-1"
+    root.update()
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update()
+
+    request_id, owner, _diagram, _theme, token = service.submissions[0]
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    service.complete(
+        owner,
+        RenderCompletion(
+            request_id=request_id,
+            owner=owner,
+            token=token,
+            ok=True,
+            png=png,
+            width=1,
+            height=1,
+        ),
+    )
+    window._poll_mermaid_results()
+    root.update_idletasks()
+
+    frame = text._md_mermaid_windows[0]
+    assert getattr(frame, "_mermaid_preview_visible", False) is True
+    assert getattr(frame, "_mermaid_photo", None) is not None
+    assert text.get("1.0", "end-1c") == source
+
+    stale_token = dict(token)
+    stale_token["revision"] = 0
+    service.complete(
+        owner,
+        RenderCompletion(
+            request_id="stale",
+            owner=owner,
+            token=stale_token,
+            ok=True,
+            png=png,
+            width=1,
+            height=1,
+        ),
+    )
+    old_photo = frame._mermaid_photo
+    window._poll_mermaid_results()
+    assert frame._mermaid_photo is old_photo
+
+
+def test_mermaid_result_with_wrong_renderer_version_is_ignored(text_window):
+    import base64
+
+    root, text = text_window
+    fence = chr(96) * 3
+    source = fence + "mermaid\nflowchart TD\nA-->B\n" + fence
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    service = FakeMermaidService()
+    window._mermaid_service = service
+    window._mermaid_owner = "window-1"
+    root.update()
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update()
+
+    request_id, owner, _diagram, _theme, token = service.submissions[0]
+    wrong = dict(token)
+    wrong["renderer_version"] = "0.0.0"
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    service.complete(
+        owner,
+        RenderCompletion(
+            request_id=request_id,
+            owner=owner,
+            token=wrong,
+            ok=True,
+            png=png,
+            width=1,
+            height=1,
+        ),
+    )
+
+    window._poll_mermaid_results()
+    frame = text._md_mermaid_windows[0]
+    assert getattr(frame, "_mermaid_preview_visible", False) is False
+    assert getattr(frame, "_mermaid_photo", None) is None
+
+
+def test_mermaid_error_keeps_source_visible_and_offers_retry(text_window):
+    root, text = text_window
+    fence = chr(96) * 3
+    source = fence + "mermaid\nthis is not valid mermaid\n" + fence
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    service = FakeMermaidService()
+    window._mermaid_service = service
+    window._mermaid_owner = "window-1"
+    root.update()
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update()
+
+    request_id, owner, _diagram, _theme, token = service.submissions[0]
+    service.complete(
+        owner,
+        RenderCompletion(
+            request_id=request_id,
+            owner=owner,
+            token=token,
+            ok=False,
+            error="parse error",
+        ),
+    )
+    window._poll_mermaid_results()
+    root.update_idletasks()
+
+    frame = text._md_mermaid_windows[0]
+    assert getattr(frame, "_mermaid_preview_visible", False) is False
+    assert "parse error" in getattr(frame, "_mermaid_error_text", "")
+    buttons = [
+        child.cget("text")
+        for child in frame.winfo_children()
+        if isinstance(child, tk.Button)
+    ]
+    assert "Retry Preview" in buttons
+    assert text.get("1.0", "end-1c") == source
+
+
+def test_mermaid_window_destroy_detaches_owner_and_cancels_poll(text_window):
+    root, text = text_window
+    fence = chr(96) * 3
+    source = fence + "mermaid\nflowchart TD\nA-->B\n" + fence
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    service = FakeMermaidService()
+    window._mermaid_service = service
+    window._mermaid_owner = "window-destroy"
+    root.update()
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update()
+    assert getattr(window, "_mermaid_poll_job", None) is not None
+
+    root.destroy()
+
+    assert service.detached == ["window-destroy"]
+    assert getattr(window, "_mermaid_poll_job", None) is None
+
+
+def test_mermaid_detach_drops_owner_without_stopping_shared_service(text_window):
+    root, text = text_window
+    window = _window_for_text(root, text)
+    service = FakeMermaidService()
+    window._mermaid_service = service
+    window._mermaid_owner = "window-1"
+
+    window._detach_mermaid_renderer()
+
+    assert service.detached == ["window-1"]
+
+
+def test_mermaid_incomplete_fence_keeps_source_and_does_not_submit(text_window):
+    root, text = text_window
+    fence = chr(96) * 3
+    source = fence + "mermaid\nflowchart TD\nA-->B"
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    service = FakeMermaidService()
+    window._mermaid_service = service
+    window._mermaid_owner = "window-1"
+    root.update()
+
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update_idletasks()
+
+    assert service.submissions == []
+    assert text.get("1.0", "end-1c") == source
+    frame = text._md_mermaid_windows[0]
+    assert "Incomplete Mermaid fence" in getattr(frame, "_mermaid_error_text", "")
+
+
+def test_mermaid_edit_drops_late_result_before_reparse(text_window):
+    import base64
+
+    root, text = text_window
+    fence = chr(96) * 3
+    source = fence + "mermaid\nflowchart TD\nA-->B\n" + fence
+    text.insert("1.0", source)
+    window = _window_for_text(root, text)
+    window._setup_markdown_mutation_tracking()
+    service = FakeMermaidService()
+    window._mermaid_service = service
+    window._mermaid_owner = "window-1"
+    root.update()
+    window._apply_markdown_document(1, source, parse_markdown(source))
+    root.update()
+
+    request_id, owner, _diagram, _theme, token = service.submissions[0]
+    text.insert("end", "\nchanged")
+    root.update()
+    assert text._md_mermaid_windows == []
+
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    service.complete(
+        owner,
+        RenderCompletion(
+            request_id=request_id,
+            owner=owner,
+            token=token,
+            ok=True,
+            png=png,
+            width=1,
+            height=1,
+        ),
+    )
+    window._poll_mermaid_results()
+    assert text._md_mermaid_windows == []

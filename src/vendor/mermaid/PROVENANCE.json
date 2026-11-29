@@ -1,0 +1,15 @@
+{
+  "name": "mermaid",
+  "version": "12.4.0",
+  "source": "official npm registry package mermaid@12.4.0",
+  "tarball_sha256": "025EB705F4CC52EA94E5E8AD606F0AD2FF4057F9E5D371044CD620088A17F515",
+  "registry_integrity": "sha512-j2gvsGUFeS/53WdYLl9H5G2YtMZX9G/PlCvV3E5Pf4j5XSnK19DwazU6wki7OTcKeYKed7+qujRDLhy8NV2zBg==",
+  "vendored_files": {
+    "mermaid.min.js": "C0891E4C0413D0710AD193B431D8CBBE9D031636E51C467D11DAA4721BA22094",
+    "LICENSE": "EC9FB67DCB25ECCC416ED56E1AAB819222C805A2A4BFE4CB19E7556BF2FFDE80",
+    "THIRD_PARTY_NOTICES": "F02144DA250C3EDD48EC98363E65B5504D9D3470F6D18E830B20800B33F9B6D6"
+  },
+  "license": "MIT",
+  "bundle_note": "mermaid.min.js is the official standalone browser bundle. The upstream npm tarball ships Mermaid LICENSE plus THIRD_PARTY_NOTICES for bundled third-party code; both are retained verbatim. SnapArc does not relicense embedded third-party code.",
+  "runtime_network": "none"
+}

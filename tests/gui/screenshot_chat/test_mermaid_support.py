@@ -27,6 +27,20 @@ class MermaidSupportTests(unittest.TestCase):
             html = handle.read()
         self.assertIn("&lt;bad&gt;", html)
         self.assertIn("mermaid", html)
+        self.assertNotIn("cdn.jsdelivr.net", html)
+        self.assertNotIn("https://", html)
+        self.assertNotIn("http://", html)
+        self.assertIn("../../src/vendor/mermaid/mermaid.min.js", html)
+        self.assertIn("../../src/vendor/mermaid/preview.js", html)
+        self.assertIn("connect-src 'none'", html)
+        preview_js = os.path.join(
+            os.getcwd(), "src", "vendor", "mermaid", "preview.js"
+        )
+        with open(preview_js, "r", encoding="utf-8") as handle:
+            script = handle.read()
+        self.assertIn("securityLevel: 'strict'", script)
+        self.assertIn("startOnLoad: false", script)
+        self.assertIn("window.open", script)
 
 
 if __name__ == "__main__":
