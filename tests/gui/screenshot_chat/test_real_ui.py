@@ -93,6 +93,20 @@ class FakeTkController:
 
 
 class RealTkUiTests(unittest.TestCase):
+    @staticmethod
+    def _destroy_test_root(root):
+        """Cancel Tcl jobs owned by this short-lived CTk interpreter before destroy."""
+        try:
+            jobs = tuple(root.tk.call("after", "info"))
+        except tk.TclError:
+            jobs = ()
+        for job_id in jobs:
+            try:
+                root.after_cancel(job_id)
+            except tk.TclError:
+                pass
+        root.destroy()
+
     def _create_window(self):
         try:
             import customtkinter
@@ -148,7 +162,7 @@ class RealTkUiTests(unittest.TestCase):
             try:
                 window.destroy()
             finally:
-                root.destroy()
+                self._destroy_test_root(root)
 
     def test_tk_resize_updates_existing_message_width_without_rebuild(self):
         root, window, controller = self._create_window()
@@ -186,7 +200,7 @@ class RealTkUiTests(unittest.TestCase):
             try:
                 window.destroy()
             finally:
-                root.destroy()
+                self._destroy_test_root(root)
 
     @staticmethod
     def _runner_poll_jobs(root):
@@ -220,7 +234,7 @@ class RealTkUiTests(unittest.TestCase):
                     window.destroy()
             except tk.TclError:
                 pass
-            root.destroy()
+            self._destroy_test_root(root)
 
     def test_tk_runner_poll_remains_live_and_reschedules_with_backlog_cadence(self):
         root, window, controller = self._create_window()
@@ -248,7 +262,7 @@ class RealTkUiTests(unittest.TestCase):
             try:
                 window.destroy()
             finally:
-                root.destroy()
+                self._destroy_test_root(root)
 
     def test_tk_runner_poll_repeated_window_lifecycle_does_not_accumulate_jobs(self):
         try:
@@ -276,7 +290,7 @@ class RealTkUiTests(unittest.TestCase):
                 root.update()
             self.assertEqual(self._runner_poll_jobs(root), [])
         finally:
-            root.destroy()
+            self._destroy_test_root(root)
 
     def test_tk_long_message_is_bounded_and_streaming_reuses_text_widget(self):
         root, window, controller = self._create_window()
@@ -329,7 +343,7 @@ class RealTkUiTests(unittest.TestCase):
             try:
                 window.destroy()
             finally:
-                root.destroy()
+                self._destroy_test_root(root)
 
 
 class WebViewDomUiTests(unittest.TestCase):

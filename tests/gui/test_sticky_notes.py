@@ -2,6 +2,50 @@
 from types import SimpleNamespace
 from src.gui.sticky_notes import StickyNotes
 
+def test_window_geometry_restores_and_persists_metadata(tmp_path):
+    import time
+    from src.core.notes_store import NotesStore, NotesWriter
+    from src.core.notes_metadata import NotesMetadataStore
+    from src.core.notes_controller import NotesController
+
+    root = tk.Tk()
+    root.withdraw()
+    content = NotesStore(tmp_path)
+    metadata_store = NotesMetadataStore(tmp_path)
+    metadata = metadata_store.load()
+    metadata.update(x=123, y=234, width=460, height=270)
+    assert metadata_store.save(metadata)
+    writer = NotesWriter(content.save, metadata_save=metadata_store.save)
+    controller = NotesController(
+        content.load(), writer, root.after, root.after_cancel,
+        time.monotonic, metadata=metadata,
+    )
+    bridge = SimpleNamespace(register=lambda *a, **kw: None, unregister=lambda *a: None)
+    note = None
+    try:
+        note = StickyNotes(root, controller, bridge, focus=SimpleNamespace())
+        note.window.deiconify()
+        root.update()
+        assert note.window.geometry().startswith("460x270+123+234")
+        note.window.geometry("480x290+145+256")
+        root.update()
+        note._geometry_changed()
+        expected = {
+            "x": note.window.winfo_x(),
+            "y": note.window.winfo_y(),
+            "width": note.window.winfo_width(),
+            "height": note.window.winfo_height(),
+        }
+        assert controller.flush()
+        saved = NotesMetadataStore(tmp_path).load()
+        assert {key: saved[key] for key in expected} == expected
+    finally:
+        if note is not None:
+            note.close()
+        writer.close()
+        root.destroy()
+
+
 def test_record_button_uses_injected_notes_stt_and_stable_active_id(tmp_path):
     import time
     from src.core.notes_store import NotesStore, NotesWriter

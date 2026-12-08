@@ -37,7 +37,15 @@ class StickyNotes:
         self.window.withdraw()
         try:
             self.window.title("Sticky Notes")
-            self.window.geometry("400x200")
+            metadata = self.controller.metadata
+            if metadata is None:
+                self.window.geometry("400x200")
+            else:
+                self.window.geometry(
+                    f"{metadata['width']}x{metadata['height']}"
+                    f"{metadata['x']:+d}{metadata['y']:+d}"
+                )
+            self.window.bind("<Configure>", self._geometry_changed, add="+")
             self.header = tk.Frame(self.window, bg="#262626")
             self.header.pack(fill="x")
             self.status = tk.StringVar(master=self.window, value="Notes")
@@ -90,6 +98,19 @@ class StickyNotes:
     def _topology(self, event):
         if self.alive():
             clamp_native_window(self.window, event.topology, self.alive)
+
+    def _geometry_changed(self, event=None):
+        if not self.alive() or self.controller.metadata is None:
+            return
+        try:
+            self.controller.update_metadata(
+                x=self.window.winfo_x(),
+                y=self.window.winfo_y(),
+                width=self.window.winfo_width(),
+                height=self.window.winfo_height(),
+            )
+        except Exception as exc:
+            self.status.set(str(exc))
 
     def _corner(self, event):
         if not self.alive():
@@ -169,6 +190,10 @@ class StickyNotes:
                 self.bridge.unregister(self)
                 self._unregistered = True
             if self.window.winfo_exists():
+                # Drop the Python Variable while the Tcl interpreter is still alive.
+                # Otherwise a later GC (possibly off the Tk thread) can call
+                # Variable.__del__ after the root has been destroyed.
+                self.status = None
                 self.window.destroy()
             if self.window.winfo_exists():
                 raise RuntimeError("Notes window destruction incomplete; retry")
